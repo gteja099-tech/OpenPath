@@ -41,7 +41,7 @@ Read the complete OpenPath problem statement, proposed solution, system architec
 4. **Ratings, Community Experiences & "Use This Study Plan":** Engagement-gated multi-criteria ratings, peer learning experiences (clearly labeled self-reported), helpful votes, moderation reports, and one-click study plan adoption into the learner's Study Planner.
 5. **Reviewer SDG 4 & SDG 10 Analytics & CSV Export:** Separates resource views from learning-path enrollments, starts, step completions, and path completions, with date/status/topic filters and CSV download.
 
----
+-----
 
 ## Technology Stack
 
