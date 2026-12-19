@@ -262,3 +262,4 @@ public class Day2SampleDataInitializer implements CommandLineRunner {
         return saved;
     }
 }
+    

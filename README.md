@@ -42,12 +42,13 @@ Read the complete OpenPath problem statement, proposed solution, system architec
 4. **Ratings, Community Experiences & "Use This Study Plan":** Engagement-gated multi-criteria ratings, peer learning experiences (clearly labeled self-reported), helpful votes, moderation reports, and one-click study plan adoption into the learner's Study Planner.
 5. **Reviewer SDG 4 & SDG 10 Analytics & CSV Export:** Separates resource views from learning-path enrollments, starts, step completions, and path completions, with date/status/topic filters and CSV download.
 
-### 5. Phase 1 Completeness Modules (Video Transcripts, Accessibility Settings, Reviewer Audit, Revisions, PDF Analytics & Content Quality)
+### 5. Phase 1 Completeness Modules, 6-Course Library, Video Classroom & Subject-Restricted AI Voice Tutor
 - **Video Transcripts & Captions:** `.txt` / `.srt` / `.vtt` parsing, validation, and secure storage (`resource_transcripts`, `resource_captions`), split desktop / mobile stacked player (`VideoTranscriptPlayer`) with transcript search, highlights, timestamp seeking, caption language toggle, and low-bandwidth transcript-only mode.
-- **Learner Accessibility Settings & Read Aloud:** Persistent reading preferences (`fontScale`, `lineSpacing`, `letterSpacing`, `comfortableReading`, `dyslexiaFont`, `highContrast`, `colorTheme`, `reduceMotion`) in `learner_preferences` + browser SpeechSynthesis Read Aloud controls (`ReadAloudControls`) supporting English, Telugu, and Hindi voices when installed.
-- **10-Item Reviewer Verification:** Live Video/PDF/transcript/caption preview plus 10 accessibility criteria (`Verified`, `Not satisfied`, `Not applicable`, `Unknown`), live URL reachability check, resubmission counter, and Learner-visible `Accessibility Reviewed` badges.
-- **Learning-Path Edit/Reorder & Non-Destructive Revision:** Contributor path editing & step reordering (`PUT /api/learning-paths/{id}`, `PUT /api/learning-paths/{id}/items/reorder`), Learner step states (`COMPLETED`/`IN_PROGRESS`/`AVAILABLE`/`LOCKED`), and `Revise topic` tracking (`POST /api/enrollments/{id}/revise/{itemId}`) preserving 100% completion.
-- **Analytics & Quality Safeguards:** 9 backend analytics filters, formula-injection-safe CSV & binary PDF exports (`/api/reports/accessibility/export-pdf`), SSRF-safe link validation (`/api/resources/check-url`), duplicate video/URL detection, and 7-category structured moderation reporting.
+- **6-Course Library & Integrated Video Classroom (`V8`):** 6 structured courses (`Python Programming`, `Java Programming`, `Data Structures and Algorithms`, `HTML, CSS and JavaScript`, `SQL and DBMS`, `Spring Boot`), each paired with a selectable 50-page handwritten-style PDF notebook (`frontend/public/courses/*.pdf`) and 12–14 verified embeddable YouTube lectures (`77` total) playing in-app with chapter curriculum, resume timestamp, and manual completion (`video_watch_progress`).
+- **Subject-Restricted Conversational AI Voice Tutor (`POST /api/ai/voice-tutor`):** Integrated microphone / Voice Mode across PDF, Video, and Translation chatbots supporting English/Telugu/Hindi/Tamil/Kannada/Malayalam speech I/O where browser-supported, server-verified subject restriction & prompt-injection guards, natural concise spoken answers, and video auto-pause.
+- **Direct Multi-Role Registration (`POST /api/auth/register/activate-role`):** Existing users can verify their current password on `/register` to unlock Contributor or invited Reviewer roles immediately onto one account without overwriting profile fields or leaving the page.
+- **Learner Accessibility Settings & Read Aloud:** Persistent reading preferences (`fontScale`, `lineSpacing`, `letterSpacing`, `comfortableReading`, `dyslexiaFont`, `highContrast`, `colorTheme`, `reduceMotion`) in `learner_preferences` + browser SpeechSynthesis Read Aloud controls (`ReadAloudControls`).
+- **10-Item Reviewer Verification & Quality Safeguards:** Live Video/PDF/transcript/caption preview plus 10 accessibility criteria, live URL reachability check, SSRF-safe link validation, duplicate detection, and 9 analytics filters with CSV & binary PDF export (`/api/reports/accessibility/export-pdf`).
 
 ---
 
@@ -103,16 +104,17 @@ See the complete step-by-step instructions and production variable checklist in:
 
 ## Verification Commands
 
-- **Backend Integration Tests (33 tests across Auth, Day 2 Core Workflows, Day 3 Innovations, and Phase 1 Modules):**
+- **Backend Integration Tests (40 tests across Auth/Multi-Role, Day 2 Core Workflows, Day 3 Innovations, Phase 1 Modules, Course Video Workspace, and AI Voice Tutor):**
   ```bash
   cd backend && mvn -ntp test
   ```
-- **Frontend Unit & Component Tests (14 tests across Auth, Multi-Role Menu, Transcripts & Video Player):**
+- **Frontend Unit & Component Tests (28 tests across Auth, Multi-Role Menu, Transcripts, PDF Reader, Video Classroom, and Voice Tutor):**
   ```bash
   cd frontend && npm test
   ```
-- **Phase 1 Implementation Report:**
+- **Implementation & Verification Reports:**
   - [Phase 1 Complete Implementation & Verification Report](docs/PHASE_1_IMPLEMENTATION_REPORT.md)
+  - [Complete Educational Course Library & Video Classroom Report](docs/COURSE_LIBRARY_IMPLEMENTATION_REPORT.md)
 - **Live Backend API Smoke Test (35 HTTP checks against MySQL):**
   ```bash
   ./scripts/day1-api-smoke.sh
@@ -145,3 +147,6 @@ See the complete step-by-step instructions and production variable checklist in:
   - [4. Git & GitHub Commands](docs/learning/04-git-and-github-guide.md)
   - [5. Day 2 Resources, Reviews & Learning Paths](docs/learning/05-day2-resources-paths-and-reviews.md)
   - [6. Day 3 Study Planner, Graphs, AI Companion & Community](docs/learning/06-day3-planner-ai-and-community.md)
+ 
+
+hi
