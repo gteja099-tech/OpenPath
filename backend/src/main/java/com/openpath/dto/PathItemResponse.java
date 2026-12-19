@@ -22,6 +22,10 @@ public record PathItemResponse(
         Integer stepOrder,
         Long prerequisiteItemId,
         String prerequisiteTitle,
-        String notes
+        String notes,
+        Integer chapterNumber,
+        String chapterTitle,
+        Integer pdfPageStart,
+        Integer pdfPageEnd
 ) {
 }

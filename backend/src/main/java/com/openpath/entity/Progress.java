@@ -47,6 +47,12 @@ public class Progress {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    @Column(name = "revision_count", nullable = false)
+    private int revisionCount = 0;
+
+    @Column(name = "last_revised_at")
+    private LocalDateTime lastRevisedAt;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
@@ -77,6 +83,12 @@ public class Progress {
 
     public LocalDateTime getCompletedAt() { return completedAt; }
     public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }
+
+    public int getRevisionCount() { return revisionCount; }
+    public void setRevisionCount(int revisionCount) { this.revisionCount = revisionCount; }
+
+    public LocalDateTime getLastRevisedAt() { return lastRevisedAt; }
+    public void setLastRevisedAt(LocalDateTime lastRevisedAt) { this.lastRevisedAt = lastRevisedAt; }
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }

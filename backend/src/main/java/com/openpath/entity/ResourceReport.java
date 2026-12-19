@@ -1,5 +1,6 @@
 package com.openpath.entity;
 
+import com.openpath.enums.ReportCategory;
 import com.openpath.enums.ReportStatus;
 import com.openpath.enums.ReportTargetType;
 import jakarta.persistence.Column;
@@ -39,6 +40,11 @@ public class ResourceReport {
     @Column(name = "target_id", nullable = false)
     private Long targetId;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 40)
+    private ReportCategory category = ReportCategory.ACCESSIBILITY_ISSUE;
+
     @Column(nullable = false, length = 500)
     private String reason;
 
@@ -76,6 +82,9 @@ public class ResourceReport {
 
     public Long getTargetId() { return targetId; }
     public void setTargetId(Long targetId) { this.targetId = targetId; }
+
+    public ReportCategory getCategory() { return category; }
+    public void setCategory(ReportCategory category) { this.category = category; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }

@@ -20,6 +20,16 @@ export async function createLearningPath(payload) {
   return response.data;
 }
 
+export async function updateLearningPath(pathId, payload) {
+  const response = await apiClient.put(`/learning-paths/${pathId}`, payload);
+  return response.data;
+}
+
+export async function reorderPathItems(pathId, orderedItemIds) {
+  const response = await apiClient.put(`/learning-paths/${pathId}/items/reorder`, { orderedItemIds });
+  return response.data;
+}
+
 export async function addPathItem(pathId, payload) {
   const response = await apiClient.post(`/learning-paths/${pathId}/items`, payload);
   return response.data;
@@ -48,5 +58,10 @@ export async function getMyEnrollments() {
 
 export async function updateStepProgress(enrollmentId, itemId, completed) {
   const response = await apiClient.patch(`/enrollments/${enrollmentId}/progress/${itemId}`, { completed });
+  return response.data;
+}
+
+export async function recordStepRevision(enrollmentId, itemId) {
+  const response = await apiClient.post(`/enrollments/${enrollmentId}/revise/${itemId}`);
   return response.data;
 }

@@ -1,5 +1,6 @@
 package com.openpath.dto;
 
+import com.openpath.enums.ReportCategory;
 import com.openpath.enums.ReportStatus;
 import com.openpath.enums.ReportTargetType;
 
@@ -10,6 +11,7 @@ public record ResourceReportResponse(
         String reporterName,
         ReportTargetType targetType,
         Long targetId,
+        ReportCategory category,
         String targetSummary,
         String reason,
         ReportStatus status,

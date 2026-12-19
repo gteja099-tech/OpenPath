@@ -29,6 +29,11 @@ public record AccessibilityReviewRequest(
         @NotNull(message = "Accessible document format verification status is required.")
         ChecklistStatus accessibleFormatStatus,
 
+        ChecklistStatus linkValidityStatus,
+        ChecklistStatus languageAccuracyStatus,
+        ChecklistStatus licenseInfoStatus,
+        ChecklistStatus lowBandwidthStatus,
+
         @NotNull(message = "Review decision is required.")
         ResourceStatus decision,
 

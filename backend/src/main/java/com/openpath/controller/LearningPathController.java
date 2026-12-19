@@ -1,6 +1,7 @@
 package com.openpath.controller;
 
 import com.openpath.dto.EnrollmentResponse;
+import com.openpath.dto.LearningPathReorderRequest;
 import com.openpath.dto.LearningPathRequest;
 import com.openpath.dto.LearningPathResponse;
 import com.openpath.dto.PathItemRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -54,6 +56,18 @@ public class LearningPathController {
     ) {
         User contributor = currentUserService.getByEmail(userDetails.getUsername());
         return learningPathService.createPath(request, contributor);
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('CONTRIBUTOR')")
+    @Operation(summary = "Update learning path details (Owner Contributor only)")
+    public LearningPathResponse updatePath(
+            @PathVariable Long id,
+            @Valid @RequestBody LearningPathRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User contributor = currentUserService.getByEmail(userDetails.getUsername());
+        return learningPathService.updatePath(id, request, contributor);
     }
 
     @GetMapping
@@ -122,6 +136,18 @@ public class LearningPathController {
     ) {
         User contributor = currentUserService.getByEmail(userDetails.getUsername());
         return learningPathService.deletePathItem(id, itemId, contributor);
+    }
+
+    @PutMapping("/{id}/items/reorder")
+    @PreAuthorize("hasRole('CONTRIBUTOR')")
+    @Operation(summary = "Reorder ordered steps inside an owned learning path")
+    public LearningPathResponse reorderItems(
+            @PathVariable Long id,
+            @Valid @RequestBody LearningPathReorderRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User contributor = currentUserService.getByEmail(userDetails.getUsername());
+        return learningPathService.reorderItems(id, request.orderedItemIds(), contributor);
     }
 
     @PostMapping("/{id}/enroll")

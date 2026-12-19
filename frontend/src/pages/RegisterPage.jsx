@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { registerUser } from '../api/authApi';
+import {
+  activateRoleFromRegistration,
+  loginUser,
+  registerUser,
+  switchUserRole,
+} from '../api/authApi';
 import FullPageLoader from '../components/FullPageLoader';
 import { useAuth } from '../context/AuthContext';
 import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiError';
@@ -13,6 +18,12 @@ const ROLE_OPTIONS = [
   { value: 'CONTRIBUTOR', label: 'Content Contributor' },
   { value: 'REVIEWER', label: 'Content Reviewer' },
 ];
+
+const ROLE_ACTION_LABELS = {
+  LEARNER: 'Learner',
+  CONTRIBUTOR: 'Contributor',
+  REVIEWER: 'Reviewer',
+};
 
 const ROLE_DESCRIPTIONS = {
   LEARNER: 'Discover resources, bookmark them, enroll in learning paths and track your progress.',
@@ -51,6 +62,9 @@ export default function RegisterPage() {
   });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
+  const [existingAccountMode, setExistingAccountMode] = useState(false);
+  const [alreadyRegisteredForRole, setAlreadyRegisteredForRole] = useState(false);
+  const [continuingDashboard, setContinuingDashboard] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -73,7 +87,15 @@ export default function RegisterPage() {
     }
     if (serverError) {
       setServerError('');
+      setAlreadyRegisteredForRole(false);
     }
+  }
+
+  function toggleExistingAccountMode() {
+    setExistingAccountMode((prev) => !prev);
+    setErrors({});
+    setServerError('');
+    setAlreadyRegisteredForRole(false);
   }
 
   function validate() {
@@ -81,12 +103,14 @@ export default function RegisterPage() {
     const trimmedName = form.name.trim();
     const trimmedEmail = form.email.trim();
 
-    if (!trimmedName) {
-      nextErrors.name = 'Full name is required.';
-    } else if (trimmedName.length < 2) {
-      nextErrors.name = 'Name must be at least 2 characters.';
-    } else if (trimmedName.length > 100) {
-      nextErrors.name = 'Name must be at most 100 characters.';
+    if (!existingAccountMode) {
+      if (!trimmedName) {
+        nextErrors.name = 'Full name is required.';
+      } else if (trimmedName.length < 2) {
+        nextErrors.name = 'Name must be at least 2 characters.';
+      } else if (trimmedName.length > 100) {
+        nextErrors.name = 'Name must be at most 100 characters.';
+      }
     }
 
     if (!trimmedEmail) {
@@ -101,24 +125,55 @@ export default function RegisterPage() {
 
     if (!form.password) {
       nextErrors.password = 'Password is required.';
-    } else if (form.password.length < 8) {
+    } else if (!existingAccountMode && form.password.length < 8) {
       nextErrors.password = 'Password must be at least 8 characters.';
     } else if (form.password.length > 72) {
       nextErrors.password = 'Password must be at most 72 characters.';
     }
 
-    if (!form.confirmPassword) {
-      nextErrors.confirmPassword = 'Please confirm your password.';
-    } else if (form.confirmPassword !== form.password) {
-      nextErrors.confirmPassword = 'Passwords do not match.';
+    if (!existingAccountMode) {
+      if (!form.confirmPassword) {
+        nextErrors.confirmPassword = 'Please confirm your password.';
+      } else if (form.confirmPassword !== form.password) {
+        nextErrors.confirmPassword = 'Passwords do not match.';
+      }
     }
 
     return nextErrors;
   }
 
+  async function handleContinueToDashboard() {
+    setContinuingDashboard(true);
+    setServerError('');
+    try {
+      const loginData = await loginUser({
+        email: form.email.trim(),
+        password: form.password,
+      });
+
+      let latestData = loginData;
+      saveSession(loginData.token, loginData.user);
+
+      const active = loginData.user?.activeRole || loginData.user?.role;
+      if (active !== form.role && Array.isArray(loginData.user?.roles) && loginData.user.roles.includes(form.role)) {
+        latestData = await switchUserRole({ role: form.role });
+      }
+
+      const finalRole = latestData.user?.activeRole || latestData.user?.role || form.role;
+      saveSession(latestData.token, latestData.user, `Signed in as ${ROLE_ACTION_LABELS[finalRole]}.`);
+      navigate(getRoleHome(finalRole), { replace: true });
+    } catch (error) {
+      setAlreadyRegisteredForRole(false);
+      setServerError(getApiErrorMessage(error, 'Could not open your dashboard. Please try again.'));
+    } finally {
+      setContinuingDashboard(false);
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setServerError('');
+    setAlreadyRegisteredForRole(false);
 
     const validationErrors = validate();
     setErrors(validationErrors);
@@ -130,26 +185,39 @@ export default function RegisterPage() {
     setSubmitting(true);
 
     try {
-      const payload = {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        role: form.role,
-        preferredLanguage: form.preferredLanguage,
-        password: form.password,
-      };
-      if (form.role === 'REVIEWER') {
-        payload.invitationCode = form.invitationCode.trim();
+      let data;
+      if (existingAccountMode) {
+        const activatePayload = {
+          email: form.email.trim(),
+          role: form.role,
+          password: form.password,
+        };
+        if (form.role === 'REVIEWER') {
+          activatePayload.invitationCode = form.invitationCode.trim();
+        }
+        data = await activateRoleFromRegistration(activatePayload);
+      } else {
+        const payload = {
+          name: form.name.trim(),
+          email: form.email.trim(),
+          role: form.role,
+          preferredLanguage: form.preferredLanguage,
+          password: form.password,
+        };
+        if (form.role === 'REVIEWER') {
+          payload.invitationCode = form.invitationCode.trim();
+        }
+        data = await registerUser(payload);
       }
 
-      const data = await registerUser(payload);
-
       if (data.token && data.user) {
+        const activeRole = data.user.activeRole || data.user.role;
         saveSession(
           data.token,
           data.user,
           data.message || 'Account created successfully. Welcome to OpenPath!'
         );
-        navigate(getRoleHome(data.user.role), { replace: true });
+        navigate(getRoleHome(activeRole), { replace: true });
       } else {
         navigate('/login', {
           replace: true,
@@ -160,7 +228,7 @@ export default function RegisterPage() {
         });
       }
     } catch (error) {
-      const message = getApiErrorMessage(error, 'Unable to create your account. Please try again.');
+      const message = getApiErrorMessage(error, 'Unable to complete registration. Please try again.');
       setServerError(message);
 
       const fieldErrors = getApiFieldErrors(error);
@@ -168,8 +236,7 @@ export default function RegisterPage() {
         setErrors(fieldErrors);
       }
       if (error.response?.status === 409) {
-        // Duplicate email: highlight the email field as well as the alert.
-        setErrors((previous) => ({ ...previous, email: message }));
+        setAlreadyRegisteredForRole(true);
       }
     } finally {
       setSubmitting(false);
@@ -182,40 +249,79 @@ export default function RegisterPage() {
         <div className="op-auth-shell">
           <div className="op-auth-form-panel">
             <span className="op-eyebrow">Get started</span>
-            <h1>Create your OpenPath account</h1>
+            <h1>{existingAccountMode ? 'Activate an additional role' : 'Create your OpenPath account'}</h1>
             <p className="op-auth-intro">
-              Choose your role, and you will enter your dashboard right away.
+              {existingAccountMode
+                ? 'Verify your existing account password to unlock this role immediately.'
+                : 'Choose your role, and you will enter your dashboard right away.'}
             </p>
 
+            <div className="op-auth-note" style={{ marginTop: 0, marginBottom: '16px' }}>
+              <i className="bi bi-info-circle" aria-hidden="true"></i>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <span>
+                  Already have an OpenPath account? Use your existing email and password to register for another role.
+                </span>
+                <div>
+                  <button
+                    type="button"
+                    className="op-btn op-btn-outline op-btn-xs"
+                    onClick={toggleExistingAccountMode}
+                    aria-pressed={existingAccountMode}
+                  >
+                    {existingAccountMode
+                      ? 'New user? Create a new account'
+                      : `Activate ${ROLE_ACTION_LABELS[form.role]} Role with Existing Account`}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {serverError && (
-              <div className="op-alert op-alert-danger" role="alert">
-                <i className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                <span>{serverError}</span>
+              <div className="op-alert op-alert-danger op-alert-stack" role="alert">
+                <div className="op-alert-row">
+                  <i className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                  <span>{serverError}</span>
+                </div>
+                {alreadyRegisteredForRole && (
+                  <div className="op-alert-actions">
+                    <button
+                      type="button"
+                      className="op-btn op-btn-primary op-btn-sm"
+                      disabled={continuingDashboard}
+                      onClick={handleContinueToDashboard}
+                    >
+                      {continuingDashboard ? 'Opening dashboard...' : 'Continue to Dashboard'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             <form onSubmit={handleSubmit} noValidate>
-              <div className="op-field">
-                <label htmlFor="register-name">Full name</label>
-                <input
-                  id="register-name"
-                  name="name"
-                  type="text"
-                  className={`op-input ${errors.name ? 'op-input-invalid' : ''}`}
-                  placeholder="e.g. Asha Rao"
-                  value={form.name}
-                  onChange={handleChange}
-                  autoComplete="name"
-                  aria-invalid={Boolean(errors.name)}
-                  aria-describedby={errors.name ? 'register-name-error' : undefined}
-                />
-                {errors.name && (
-                  <p className="op-field-error" id="register-name-error">
-                    <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
-                    {errors.name}
-                  </p>
-                )}
-              </div>
+              {!existingAccountMode && (
+                <div className="op-field">
+                  <label htmlFor="register-name">Full name</label>
+                  <input
+                    id="register-name"
+                    name="name"
+                    type="text"
+                    className={`op-input ${errors.name ? 'op-input-invalid' : ''}`}
+                    placeholder="e.g. Asha Rao"
+                    value={form.name}
+                    onChange={handleChange}
+                    autoComplete="name"
+                    aria-invalid={Boolean(errors.name)}
+                    aria-describedby={errors.name ? 'register-name-error' : undefined}
+                  />
+                  {errors.name && (
+                    <p className="op-field-error" id="register-name-error">
+                      <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
+                      {errors.name}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="op-field">
                 <label htmlFor="register-email">Email address</label>
@@ -294,43 +400,47 @@ export default function RegisterPage() {
                 </div>
               )}
 
-              <div className="op-field">
-                <label htmlFor="register-language">Preferred language</label>
-                <select
-                  id="register-language"
-                  name="preferredLanguage"
-                  className={`op-input op-select ${errors.preferredLanguage ? 'op-input-invalid' : ''}`}
-                  value={form.preferredLanguage}
-                  onChange={handleChange}
-                  aria-describedby="register-language-hint"
-                >
-                  {LANGUAGES.map((language) => (
-                    <option value={language} key={language}>{language}</option>
-                  ))}
-                </select>
-                <p className="op-field-hint" id="register-language-hint">
-                  Stored in your profile to personalise resource discovery in future modules.
-                </p>
-                {errors.preferredLanguage && (
-                  <p className="op-field-error">
-                    <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
-                    {errors.preferredLanguage}
+              {!existingAccountMode && (
+                <div className="op-field">
+                  <label htmlFor="register-language">Preferred language</label>
+                  <select
+                    id="register-language"
+                    name="preferredLanguage"
+                    className={`op-input op-select ${errors.preferredLanguage ? 'op-input-invalid' : ''}`}
+                    value={form.preferredLanguage}
+                    onChange={handleChange}
+                    aria-describedby="register-language-hint"
+                  >
+                    {LANGUAGES.map((language) => (
+                      <option value={language} key={language}>{language}</option>
+                    ))}
+                  </select>
+                  <p className="op-field-hint" id="register-language-hint">
+                    Stored in your profile to personalise resource discovery in future modules.
                   </p>
-                )}
-              </div>
+                  {errors.preferredLanguage && (
+                    <p className="op-field-error">
+                      <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
+                      {errors.preferredLanguage}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="op-field">
-                <label htmlFor="register-password">Password</label>
+                <label htmlFor="register-password">
+                  {existingAccountMode ? 'Existing account password' : 'Password'}
+                </label>
                 <div className="op-password-wrap">
                   <input
                     id="register-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
                     className={`op-input op-input-password ${errors.password ? 'op-input-invalid' : ''}`}
-                    placeholder="At least 8 characters"
+                    placeholder={existingAccountMode ? 'Enter your existing password' : 'At least 8 characters'}
                     value={form.password}
                     onChange={handleChange}
-                    autoComplete="new-password"
+                    autoComplete={existingAccountMode ? 'current-password' : 'new-password'}
                     aria-invalid={Boolean(errors.password)}
                     aria-describedby={errors.password ? 'register-password-error' : 'register-password-hint'}
                   />
@@ -351,42 +461,48 @@ export default function RegisterPage() {
                   </p>
                 ) : (
                   <p className="op-field-hint" id="register-password-hint">
-                    Use 8 to 72 characters. Your password is hashed with BCrypt before it is stored.
+                    {existingAccountMode
+                      ? 'Your existing profile name, password, and preferred language will be preserved.'
+                      : 'Use 8 to 72 characters. Your password is hashed with BCrypt before it is stored.'}
                   </p>
                 )}
               </div>
 
-              <div className="op-field">
-                <label htmlFor="register-confirm-password">Confirm password</label>
-                <input
-                  id="register-confirm-password"
-                  name="confirmPassword"
-                  type={showPassword ? 'text' : 'password'}
-                  className={`op-input ${errors.confirmPassword ? 'op-input-invalid' : ''}`}
-                  placeholder="Re-enter your password"
-                  value={form.confirmPassword}
-                  onChange={handleChange}
-                  autoComplete="new-password"
-                  aria-invalid={Boolean(errors.confirmPassword)}
-                  aria-describedby={errors.confirmPassword ? 'register-confirm-password-error' : undefined}
-                />
-                {errors.confirmPassword && (
-                  <p className="op-field-error" id="register-confirm-password-error">
-                    <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
-                    {errors.confirmPassword}
-                  </p>
-                )}
-              </div>
+              {!existingAccountMode && (
+                <div className="op-field">
+                  <label htmlFor="register-confirm-password">Confirm password</label>
+                  <input
+                    id="register-confirm-password"
+                    name="confirmPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    className={`op-input ${errors.confirmPassword ? 'op-input-invalid' : ''}`}
+                    placeholder="Re-enter your password"
+                    value={form.confirmPassword}
+                    onChange={handleChange}
+                    autoComplete="new-password"
+                    aria-invalid={Boolean(errors.confirmPassword)}
+                    aria-describedby={errors.confirmPassword ? 'register-confirm-password-error' : undefined}
+                  />
+                  {errors.confirmPassword && (
+                    <p className="op-field-error" id="register-confirm-password-error">
+                      <i className="bi bi-exclamation-circle" aria-hidden="true"></i>
+                      {errors.confirmPassword}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <button type="submit" className="op-btn op-btn-primary op-btn-lg op-btn-block" disabled={submitting}>
                 {submitting ? (
                   <>
                     <span className="op-spinner op-spinner-sm" aria-hidden="true"></span>
-                    Creating account...
+                    {existingAccountMode ? 'Activating role...' : 'Creating account...'}
                   </>
                 ) : (
                   <>
-                    Create my account
+                    {existingAccountMode
+                      ? `Activate ${ROLE_ACTION_LABELS[form.role]} Role`
+                      : 'Create my account'}
                     <i className="bi bi-arrow-right" aria-hidden="true"></i>
                   </>
                 )}

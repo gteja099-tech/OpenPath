@@ -63,6 +63,15 @@ export default function PendingQueuePage() {
                   <span className={`op-badge op-status-${r.status.toLowerCase()}`}>{r.status}</span>
                   <span className="op-badge op-badge-teal">{r.format.replace('_', ' ')}</span>
                   <span className="op-badge op-badge-cream">{r.language}</span>
+                  {r.handwritten && (
+                    <span className="op-badge op-badge-warning">Handwritten Notes</span>
+                  )}
+                  {r.submissionMethod === 'FILE_UPLOAD' && (
+                    <span className="op-badge op-badge-teal">Uploaded PDF{r.pageCount ? ` · ${r.pageCount}p` : ''}</span>
+                  )}
+                  {r.resubmissionCount > 0 && (
+                    <span className="op-badge op-badge-warning">Resubmitted ({r.resubmissionCount}x)</span>
+                  )}
                 </div>
                 <h2>{r.title}</h2>
                 <p className="op-muted-sm">

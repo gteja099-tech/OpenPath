@@ -34,6 +34,14 @@ export async function downloadAccessibilityCsv(params = {}) {
   return response.data;
 }
 
+export async function downloadAccessibilityPdf(params = {}) {
+  const response = await apiClient.get('/reports/accessibility/export-pdf', {
+    params,
+    responseType: 'blob',
+  });
+  return response.data;
+}
+
 export async function getModerationReports(status) {
   const params = status ? { status } : {};
   const response = await apiClient.get('/moderation/reports', { params });

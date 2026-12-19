@@ -34,8 +34,13 @@ frontend/*.log
 *.swp
 
 # ---------- Postman / test artifacts ----------
+.postman/
 postman/.postman/
 newman/
 
 # ---------- Database backups (contain local user data) ----------
 database/backups/
+
+# ---------- Runtime uploaded media ----------
+uploads/
+backend/uploads/

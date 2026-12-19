@@ -12,6 +12,10 @@ public interface LearningPathRepository extends JpaRepository<LearningPath, Long
 
     List<LearningPath> findByCreatorIdOrderByUpdatedAtDesc(Long creatorId);
 
+    java.util.Optional<LearningPath> findFirstByTitleIgnoreCase(String title);
+
+    List<LearningPath> findByTopicIgnoreCaseAndPublishedTrueOrderByCreatedAtDesc(String topic);
+
     @Query("""
             SELECT p FROM LearningPath p
             WHERE p.published = true

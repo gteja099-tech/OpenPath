@@ -7,27 +7,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 
-/**
- * Safely creates Contributor and Reviewer demo accounts at startup.
- *
- * Why this exists:
- * - Public registration allows Learner and Contributor accounts; Reviewer
- *   accounts require an invitation code.
- * - Demo staff accounts are still provisioned from environment variables
- *   instead of being hardcoded in source code.
- *
- * How to use:
- * Set DEMO_CONTRIBUTOR_EMAIL + DEMO_CONTRIBUTOR_PASSWORD in the environment
- * (and optionally the REVIEWER variables), then start the backend.
- * If the variables are absent or the password is shorter than 8 characters,
- * nothing is created.
- */
 @Component
+@Order(1)
 public class DemoAccountInitializer implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DemoAccountInitializer.class);

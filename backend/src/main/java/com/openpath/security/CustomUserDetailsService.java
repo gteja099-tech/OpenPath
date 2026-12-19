@@ -1,12 +1,17 @@
 package com.openpath.security;
 
 import com.openpath.entity.User;
+import com.openpath.enums.Role;
 import com.openpath.repository.UserRepository;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -29,12 +34,16 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + normalizedEmail));
 
-        // "roles(...)" automatically adds the "ROLE_" prefix.
-        // Example: LEARNER becomes authority ROLE_LEARNER.
+        // Build ROLE_<NAME> authorities for every role activated on this account.
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        for (Role role : user.getRoles()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+        }
+
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPasswordHash())
-                .roles(user.getRole().name())
+                .authorities(authorities)
                 .build();
     }
 }

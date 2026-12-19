@@ -70,6 +70,30 @@ public class LearnerPreference {
     @Column(name = "reminder_time", length = 10)
     private String reminderTime = "19:00";
 
+    @Column(name = "font_scale", nullable = false)
+    private int fontScale = 100;
+
+    @Column(name = "line_spacing", nullable = false, length = 20)
+    private String lineSpacing = "NORMAL";
+
+    @Column(name = "letter_spacing", nullable = false, length = 20)
+    private String letterSpacing = "NORMAL";
+
+    @Column(name = "comfortable_reading", nullable = false)
+    private boolean comfortableReading = false;
+
+    @Column(name = "dyslexia_font", nullable = false)
+    private boolean dyslexiaFont = false;
+
+    @Column(name = "high_contrast", nullable = false)
+    private boolean highContrast = false;
+
+    @Column(name = "color_theme", nullable = false, length = 16)
+    private String colorTheme = "LIGHT";
+
+    @Column(name = "reduce_motion", nullable = false)
+    private boolean reduceMotion = false;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
@@ -111,6 +135,30 @@ public class LearnerPreference {
 
     public String getReminderTime() { return reminderTime; }
     public void setReminderTime(String reminderTime) { this.reminderTime = reminderTime; }
+
+    public int getFontScale() { return fontScale; }
+    public void setFontScale(int fontScale) { this.fontScale = fontScale; }
+
+    public String getLineSpacing() { return lineSpacing; }
+    public void setLineSpacing(String lineSpacing) { this.lineSpacing = lineSpacing; }
+
+    public String getLetterSpacing() { return letterSpacing; }
+    public void setLetterSpacing(String letterSpacing) { this.letterSpacing = letterSpacing; }
+
+    public boolean isComfortableReading() { return comfortableReading; }
+    public void setComfortableReading(boolean comfortableReading) { this.comfortableReading = comfortableReading; }
+
+    public boolean isDyslexiaFont() { return dyslexiaFont; }
+    public void setDyslexiaFont(boolean dyslexiaFont) { this.dyslexiaFont = dyslexiaFont; }
+
+    public boolean isHighContrast() { return highContrast; }
+    public void setHighContrast(boolean highContrast) { this.highContrast = highContrast; }
+
+    public String getColorTheme() { return colorTheme; }
+    public void setColorTheme(String colorTheme) { this.colorTheme = colorTheme; }
+
+    public boolean isReduceMotion() { return reduceMotion; }
+    public void setReduceMotion(boolean reduceMotion) { this.reduceMotion = reduceMotion; }
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }

@@ -1,10 +1,14 @@
 # Complete Entity-Relationship (ER) Diagram (MySQL `openpath_db`)
 
-Matches Flyway migrations `V1__day1_users.sql`, `V2__day2_core_tables.sql`, and `V3__day3_innovations.sql` exactly.
+Matches Flyway migrations `V1__day1_users.sql`, `V2__day2_core_tables.sql`, `V3__day3_innovations.sql`, `V4__reviewer_invitation_codes.sql`, `V5__user_roles_multi_role.sql`, and `V6__phase1_transcripts_accessibility_and_quality.sql` cleanly (25 tables).
 
 ```mermaid
 erDiagram
+    USERS ||--|{ USER_ROLES : "holds activated roles"
+    USERS ||--o{ REVIEWER_INVITATION_CODES : "consumes (used_by_user_id)"
     USERS ||--o{ LEARNING_RESOURCES : "submits (contributor_id)"
+    LEARNING_RESOURCES ||--o{ RESOURCE_TRANSCRIPTS : "includes transcripts"
+    LEARNING_RESOURCES ||--o{ RESOURCE_CAPTIONS : "includes captions"
     USERS ||--o{ ACCESSIBILITY_REVIEWS : "audits (reviewer_id)"
     LEARNING_RESOURCES ||--o{ ACCESSIBILITY_REVIEWS : "receives"
     USERS ||--o{ LEARNING_PATHS : "creates (creator_id)"
@@ -40,6 +44,19 @@ erDiagram
         ENUM role
         VARCHAR preferred_language
     }
+    USER_ROLES {
+        BIGINT id PK
+        BIGINT user_id FK
+        ENUM role "UK(user_id, role)"
+        DATETIME created_at
+    }
+    REVIEWER_INVITATION_CODES {
+        BIGINT id PK
+        CHAR code_hash UK
+        DATETIME expires_at
+        DATETIME used_at
+        BIGINT used_by_user_id FK
+    }
     LEARNING_RESOURCES {
         BIGINT id PK
         BIGINT contributor_id FK
@@ -51,12 +68,39 @@ erDiagram
         VARCHAR format
         INT estimated_duration_minutes
         VARCHAR resource_url
+        VARCHAR normalized_url
+        VARCHAR external_video_id
         INT file_size_kb
         BIT low_bandwidth_friendly
+        VARCHAR link_check_status
+        INT resubmission_count
+        BIT accessibility_reviewed
         VARCHAR status
         BIT published
         DOUBLE average_rating
         INT rating_count
+    }
+    RESOURCE_TRANSCRIPTS {
+        BIGINT id PK
+        BIGINT resource_id FK
+        VARCHAR language
+        VARCHAR source_type
+        TEXT content
+        VARCHAR file_format
+        VARCHAR original_filename
+        VARCHAR storage_path
+        VARCHAR review_status
+    }
+    RESOURCE_CAPTIONS {
+        BIGINT id PK
+        BIGINT resource_id FK
+        VARCHAR language
+        VARCHAR source_type
+        TEXT content
+        VARCHAR file_format
+        VARCHAR original_filename
+        VARCHAR storage_path
+        VARCHAR review_status
     }
     ACCESSIBILITY_REVIEWS {
         BIGINT id PK
@@ -69,7 +113,23 @@ erDiagram
         VARCHAR alt_text_status
         VARCHAR color_contrast_status
         VARCHAR accessible_format_status
+        VARCHAR link_validity_status
+        VARCHAR language_accuracy_status
+        VARCHAR license_info_status
+        VARCHAR low_bandwidth_status
         VARCHAR decision
+    }
+    LEARNER_PREFERENCES {
+        BIGINT id PK
+        BIGINT learner_id FK
+        INT font_scale
+        VARCHAR line_spacing
+        VARCHAR letter_spacing
+        BIT comfortable_reading
+        BIT dyslexia_font
+        BIT high_contrast
+        VARCHAR color_theme
+        BIT reduce_motion
     }
     LEARNING_PATHS {
         BIGINT id PK
@@ -98,6 +158,16 @@ erDiagram
         BIGINT enrollment_id FK
         BIGINT path_item_id FK
         BIT completed
+        INT revision_count
+        DATETIME last_revised_at
+    }
+    RESOURCE_REPORTS {
+        BIGINT id PK
+        BIGINT reporter_id FK
+        VARCHAR target_type
+        BIGINT target_id
+        VARCHAR category
+        VARCHAR status
     }
     BOOKMARKS {
         BIGINT id PK

@@ -119,9 +119,17 @@ export default function LearningPathsPage() {
               <ol className="op-step-list">
                 {path.items.map((item) => (
                   <li key={item.id}>
-                    <strong>Step {item.stepOrder}: {item.resourceTitle}</strong>
+                    <Link
+                      to={`/learner/resources/${item.resourceId}${item.resourceFormat === 'PDF' && item.pdfPageStart ? `?page=${item.pdfPageStart}` : ''}`}
+                      className="op-link-clean"
+                    >
+                      <strong>
+                        {item.chapterNumber ? `Chapter ${item.chapterNumber}` : `Step ${item.stepOrder}`}: {item.resourceTitle}
+                      </strong>
+                    </Link>
                     <span className="op-muted-sm">
-                      {' '}({item.resourceFormat.replace('_', ' ')} · {item.estimatedDurationMinutes} min)
+                      {' '}({item.resourceFormat.replace('_', ' ')} · {item.estimatedDurationMinutes} min
+                      {item.pdfPageStart ? ` · Notes pp. ${item.pdfPageStart}–${item.pdfPageEnd || item.pdfPageStart}` : ''})
                       {item.prerequisiteTitle && ` · Prerequisite: ${item.prerequisiteTitle}`}
                     </span>
                   </li>

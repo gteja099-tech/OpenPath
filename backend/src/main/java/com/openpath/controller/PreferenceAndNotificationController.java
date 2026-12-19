@@ -17,6 +17,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -57,13 +58,21 @@ public class PreferenceAndNotificationController {
 
     @PutMapping("/preferences")
     @PreAuthorize("hasRole('LEARNER')")
-    @Operation(summary = "Update the signed-in Learner's preferences")
+    @Operation(summary = "Update the signed-in Learner's preferences and accessibility settings")
     public LearnerPreferenceResponse updatePreferences(
             @Valid @RequestBody LearnerPreferenceRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
         User learner = currentUserService.getByEmail(userDetails.getUsername());
         return preferenceService.updatePreferences(learner, request);
+    }
+
+    @PostMapping("/preferences/reset")
+    @PreAuthorize("hasRole('LEARNER')")
+    @Operation(summary = "Reset reading and UI accessibility settings to defaults")
+    public LearnerPreferenceResponse resetAccessibilityPreferences(@AuthenticationPrincipal UserDetails userDetails) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return preferenceService.resetAccessibilitySettings(learner);
     }
 
     @GetMapping("/notifications")

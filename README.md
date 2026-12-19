@@ -18,10 +18,11 @@ Read the complete OpenPath problem statement, proposed solution, system architec
 
 ## Implemented Modules (Day 1, Day 2 & Day 3)
 
-### 1. Security & Role-Based Foundation
+### 1. Security & Multi-Role RBAC Foundation
 - **Spring Security + JWT + BCrypt** (`SecurityConfig`, `JwtService`, `JwtAuthenticationFilter`).
 - Exactly **three primary roles**: `LEARNER`, `CONTRIBUTOR`, `REVIEWER`.
-- Public `/api/auth/register` lets a person choose `LEARNER`, `CONTRIBUTOR`, or `REVIEWER`. The role is stored on the server after validation. Reviewers must also provide a valid, expiring, single-use invitation code issued with `scripts/issue-reviewer-invite.sh` (only a SHA-256 hash is stored in MySQL). Demo Contributor/Reviewer accounts still come from `.env` via `DemoAccountInitializer`.
+- **Single-Account Multi-Role Support (`user_roles`):** One user account (one unique email & password) can activate multiple roles via `POST /api/auth/roles/activate` (`LEARNER` <-> `CONTRIBUTOR`, or `REVIEWER` with a valid, expiring, single-use invitation code issued via `scripts/issue-reviewer-invite.sh`).
+- **Active-Role Switching (`POST /api/auth/roles/switch`):** Users switch seamlessly between activated roles from the profile dropdown without signing out. Backend verifies `user_roles` membership (`403 Forbidden` if unactivated), issues a fresh signed JWT pinned to `activeRole`, updates the workspace UI, and blocks self-review/self-approval by user ID even for dual Contributor+Reviewer accounts.
 - Strict backend `@PreAuthorize` role enforcement and record ownership checks (`401`, `403`, `409`, `422`).
 
 ### 2. Educational Resource Catalogue & Quality-Gated Review Workflow
@@ -41,11 +42,18 @@ Read the complete OpenPath problem statement, proposed solution, system architec
 4. **Ratings, Community Experiences & "Use This Study Plan":** Engagement-gated multi-criteria ratings, peer learning experiences (clearly labeled self-reported), helpful votes, moderation reports, and one-click study plan adoption into the learner's Study Planner.
 5. **Reviewer SDG 4 & SDG 10 Analytics & CSV Export:** Separates resource views from learning-path enrollments, starts, step completions, and path completions, with date/status/topic filters and CSV download.
 
+### 5. Phase 1 Completeness Modules (Video Transcripts, Accessibility Settings, Reviewer Audit, Revisions, PDF Analytics & Content Quality)
+- **Video Transcripts & Captions:** `.txt` / `.srt` / `.vtt` parsing, validation, and secure storage (`resource_transcripts`, `resource_captions`), split desktop / mobile stacked player (`VideoTranscriptPlayer`) with transcript search, highlights, timestamp seeking, caption language toggle, and low-bandwidth transcript-only mode.
+- **Learner Accessibility Settings & Read Aloud:** Persistent reading preferences (`fontScale`, `lineSpacing`, `letterSpacing`, `comfortableReading`, `dyslexiaFont`, `highContrast`, `colorTheme`, `reduceMotion`) in `learner_preferences` + browser SpeechSynthesis Read Aloud controls (`ReadAloudControls`) supporting English, Telugu, and Hindi voices when installed.
+- **10-Item Reviewer Verification:** Live Video/PDF/transcript/caption preview plus 10 accessibility criteria (`Verified`, `Not satisfied`, `Not applicable`, `Unknown`), live URL reachability check, resubmission counter, and Learner-visible `Accessibility Reviewed` badges.
+- **Learning-Path Edit/Reorder & Non-Destructive Revision:** Contributor path editing & step reordering (`PUT /api/learning-paths/{id}`, `PUT /api/learning-paths/{id}/items/reorder`), Learner step states (`COMPLETED`/`IN_PROGRESS`/`AVAILABLE`/`LOCKED`), and `Revise topic` tracking (`POST /api/enrollments/{id}/revise/{itemId}`) preserving 100% completion.
+- **Analytics & Quality Safeguards:** 9 backend analytics filters, formula-injection-safe CSV & binary PDF exports (`/api/reports/accessibility/export-pdf`), SSRF-safe link validation (`/api/resources/check-url`), duplicate video/URL detection, and 7-category structured moderation reporting.
+
 ---
 
 ## Technology Stack
 
-- **Backend:** Java 17+, Spring Boot 3.5, Spring Data JPA, Hibernate (`ddl-auto: validate`), Flyway (`V1`–`V4`), Spring Security, JWT (`jjwt`), BCrypt, Bean Validation, SpringDoc OpenAPI / Swagger.
+- **Backend:** Java 17+, Spring Boot 3.5, Spring Data JPA, Hibernate (`ddl-auto: validate`), Flyway (`V1`–`V6`), Spring Security, JWT (`jjwt`), BCrypt, Bean Validation, SpringDoc OpenAPI / Swagger.
 - **Database:** MySQL 8+ (`openpath_db` on `127.0.0.1:3306` locally via MySQL Workbench Local Instance 3306, configurable via `.env`).
 - **Frontend:** React 19, JavaScript, Vite, React Router, Axios, Bootstrap 5 + Bootstrap Icons, Recharts, PDF.js (`pdfjs-dist`), custom `#FFFFFF` / `#FFFEE8` / `#0E4F4A` responsive `theme.css` (`320px`–`1920px`).
 
@@ -95,10 +103,16 @@ See the complete step-by-step instructions and production variable checklist in:
 
 ## Verification Commands
 
-- **Backend Integration Tests (21 tests across Auth, Day 2 Core Workflows, and Day 3 Innovations):**
+- **Backend Integration Tests (33 tests across Auth, Day 2 Core Workflows, Day 3 Innovations, and Phase 1 Modules):**
   ```bash
-  cd backend && mvn test
+  cd backend && mvn -ntp test
   ```
+- **Frontend Unit & Component Tests (14 tests across Auth, Multi-Role Menu, Transcripts & Video Player):**
+  ```bash
+  cd frontend && npm test
+  ```
+- **Phase 1 Implementation Report:**
+  - [Phase 1 Complete Implementation & Verification Report](docs/PHASE_1_IMPLEMENTATION_REPORT.md)
 - **Live Backend API Smoke Test (35 HTTP checks against MySQL):**
   ```bash
   ./scripts/day1-api-smoke.sh

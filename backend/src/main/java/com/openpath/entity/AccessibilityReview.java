@@ -74,6 +74,26 @@ public class AccessibilityReview {
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "link_validity_status", nullable = false, length = 30)
+    private ChecklistStatus linkValidityStatus = ChecklistStatus.UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "language_accuracy_status", nullable = false, length = 30)
+    private ChecklistStatus languageAccuracyStatus = ChecklistStatus.UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "license_info_status", nullable = false, length = 30)
+    private ChecklistStatus licenseInfoStatus = ChecklistStatus.UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "low_bandwidth_status", nullable = false, length = 30)
+    private ChecklistStatus lowBandwidthStatus = ChecklistStatus.UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 30)
     private ResourceStatus decision;
 
@@ -119,6 +139,18 @@ public class AccessibilityReview {
 
     public ChecklistStatus getAccessibleFormatStatus() { return accessibleFormatStatus; }
     public void setAccessibleFormatStatus(ChecklistStatus accessibleFormatStatus) { this.accessibleFormatStatus = accessibleFormatStatus; }
+
+    public ChecklistStatus getLinkValidityStatus() { return linkValidityStatus; }
+    public void setLinkValidityStatus(ChecklistStatus linkValidityStatus) { this.linkValidityStatus = linkValidityStatus; }
+
+    public ChecklistStatus getLanguageAccuracyStatus() { return languageAccuracyStatus; }
+    public void setLanguageAccuracyStatus(ChecklistStatus languageAccuracyStatus) { this.languageAccuracyStatus = languageAccuracyStatus; }
+
+    public ChecklistStatus getLicenseInfoStatus() { return licenseInfoStatus; }
+    public void setLicenseInfoStatus(ChecklistStatus licenseInfoStatus) { this.licenseInfoStatus = licenseInfoStatus; }
+
+    public ChecklistStatus getLowBandwidthStatus() { return lowBandwidthStatus; }
+    public void setLowBandwidthStatus(ChecklistStatus lowBandwidthStatus) { this.lowBandwidthStatus = lowBandwidthStatus; }
 
     public ResourceStatus getDecision() { return decision; }
     public void setDecision(ResourceStatus decision) { this.decision = decision; }

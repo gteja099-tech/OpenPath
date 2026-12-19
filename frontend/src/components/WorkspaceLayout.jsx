@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getUnreadNotificationCount } from '../api/resourceApi';
+import { useAccessibility } from '../context/AccessibilityContext';
 import { useAuth } from '../context/AuthContext';
+import { getApiErrorMessage } from '../utils/apiError';
 import { formatRole, getInitials, getRoleHome } from '../utils/roles';
 import Logo from './Logo';
 
@@ -106,11 +108,17 @@ export default function WorkspaceLayout({
   hideHeader = false,
   children,
 }) {
-  const { user, welcomeMessage, dismissWelcome, logout } = useAuth();
+  const { user, welcomeMessage, dismissWelcome, logout, clearSession, activateRole, switchRole } = useAuth();
+  const { setPanelOpen: setA11yPanelOpen } = useAccessibility();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const role = user?.role || 'LEARNER';
+  const role = user?.activeRole || user?.role || 'LEARNER';
+  const activatedRoles = Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [role];
+  const canBecomeContributor = !activatedRoles.includes('CONTRIBUTOR');
+  const canBecomeLearner = !activatedRoles.includes('LEARNER');
+  const canBecomeReviewer = !activatedRoles.includes('REVIEWER');
+
   const sections = getSectionsForRole(role);
   const firstName = user?.name?.trim().split(/\s+/)[0] || 'Member';
   const capitalizedFirstName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
@@ -118,14 +126,20 @@ export default function WorkspaceLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [globalQuery, setGlobalQuery] = useState('');
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState('');
+  const [activateModalRole, setActivateModalRole] = useState(null);
+  const [invitationCode, setInvitationCode] = useState('');
 
   const profileMenuRef = useRef(null);
 
   useEffect(() => {
     setMobileOpen(false);
     setProfileOpen(false);
+    setSwitchMenuOpen(false);
   }, [location.pathname, location.search]);
 
   useEffect(() => {
@@ -154,7 +168,9 @@ export default function WorkspaceLayout({
     function handleEscape(event) {
       if (event.key === 'Escape') {
         setProfileOpen(false);
+        setSwitchMenuOpen(false);
         setMobileOpen(false);
+        setActivateModalRole(null);
       }
     }
     document.addEventListener('mousedown', handleOutside);
@@ -171,11 +187,62 @@ export default function WorkspaceLayout({
     : role === 'CONTRIBUTOR'
       ? '/contributor/feedback'
       : '/reviewer/queue';
-  const settingsPath = role === 'LEARNER' ? '/learner/preferences' : homePath;
+  const settingsPath = role === 'LEARNER' ? '/learner/preferences' : '/preferences';
 
   function handleLogout() {
-    logout();
+    (logout || clearSession)?.();
     navigate('/login', { replace: true });
+  }
+
+  function openActivateModal(targetRole) {
+    setProfileOpen(false);
+    setSwitchMenuOpen(false);
+    setRoleError('');
+    setInvitationCode('');
+    setActivateModalRole(targetRole);
+  }
+
+  async function handleSwitchRole(targetRole) {
+    if (!switchRole || targetRole === role || roleBusy) {
+      return;
+    }
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      await switchRole(targetRole);
+      setProfileOpen(false);
+      setSwitchMenuOpen(false);
+      navigate(getRoleHome(targetRole));
+    } catch (err) {
+      setRoleError(getApiErrorMessage(err, 'Could not switch role.'));
+    } finally {
+      setRoleBusy(false);
+    }
+  }
+
+  async function handleConfirmActivate(switchImmediately) {
+    if (!activateRole || !activateModalRole || roleBusy) {
+      return;
+    }
+    if (activateModalRole === 'REVIEWER' && !invitationCode.trim()) {
+      setRoleError('A reviewer invitation code is required.');
+      return;
+    }
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      const target = activateModalRole;
+      await activateRole(target, invitationCode, switchImmediately);
+      setActivateModalRole(null);
+      setInvitationCode('');
+      if (switchImmediately) {
+        navigate(getRoleHome(target));
+      }
+    } catch (err) {
+      setRoleError(getApiErrorMessage(err, 'Could not activate role.'));
+    } finally {
+      setRoleBusy(false);
+    }
   }
 
   function handleGlobalSearch(e) {
@@ -306,6 +373,16 @@ export default function WorkspaceLayout({
           </div>
 
           <div className="op-shell-topbar-right">
+            <button
+              type="button"
+              className="op-topbar-icon-btn op-topbar-a11y-btn"
+              aria-label="Open accessibility settings"
+              title="Accessibility settings"
+              onClick={() => setA11yPanelOpen(true)}
+            >
+              <i className="bi bi-universal-access-circle" aria-hidden="true"></i>
+            </button>
+
             <Link
               to={notificationsPath}
               className="op-topbar-icon-btn op-topbar-bell"
@@ -328,32 +405,108 @@ export default function WorkspaceLayout({
                 onClick={() => setProfileOpen((open) => !open)}
               >
                 <span className="op-avatar op-avatar-sm" aria-hidden="true">{getInitials(user?.name)}</span>
-                <span className="op-profile-first-name">{capitalizedFirstName}</span>
+                <span className="op-profile-trigger-copy">
+                  <span className="op-profile-first-name">{capitalizedFirstName}</span>
+                  <span className="op-role-pill">{formatRole(role)}</span>
+                </span>
                 <i className="bi bi-chevron-down op-profile-chevron" aria-hidden="true"></i>
               </button>
 
               {profileOpen && (
                 <div className="op-profile-dropdown" role="menu">
                   <div className="op-profile-dropdown-head">
-                    <strong>{user?.name}</strong>
+                    <div className="op-profile-dropdown-title-row">
+                      <strong>{user?.name}</strong>
+                      <span className="op-badge op-badge-teal">{formatRole(role)}</span>
+                    </div>
                     <span>{user?.email}</span>
                   </div>
-                  {role === 'LEARNER' && (
-                    <>
-                      <Link to={settingsPath} className="op-profile-dropdown-item" role="menuitem">
-                        <i className="bi bi-person" aria-hidden="true"></i>
-                        <span>My Profile</span>
-                      </Link>
-                      <Link to={settingsPath} className="op-profile-dropdown-item" role="menuitem">
-                        <i className="bi bi-sliders" aria-hidden="true"></i>
-                        <span>Preferences</span>
-                      </Link>
-                      <Link to={settingsPath} className="op-profile-dropdown-item" role="menuitem">
-                        <i className="bi bi-gear" aria-hidden="true"></i>
-                        <span>Settings</span>
-                      </Link>
-                    </>
+
+                  <Link to="/profile" className="op-profile-dropdown-item" role="menuitem">
+                    <i className="bi bi-person" aria-hidden="true"></i>
+                    <span>My Profile</span>
+                  </Link>
+
+                  <button
+                    type="button"
+                    className="op-profile-dropdown-item op-profile-dropdown-split"
+                    role="menuitem"
+                    aria-expanded={switchMenuOpen}
+                    onClick={() => setSwitchMenuOpen((open) => !open)}
+                  >
+                    <span className="op-profile-item-left">
+                      <i className="bi bi-arrow-left-right" aria-hidden="true"></i>
+                      <span>Switch Role</span>
+                    </span>
+                    <i className={`bi ${switchMenuOpen ? 'bi-chevron-up' : 'bi-chevron-down'} op-profile-sub-chevron`} aria-hidden="true"></i>
+                  </button>
+
+                  {switchMenuOpen && (
+                    <div className="op-role-switch-list" role="group" aria-label="Activated roles">
+                      {activatedRoles.map((r) => {
+                        const isActive = r === role;
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            className={`op-role-switch-option ${isActive ? 'op-role-switch-option-active' : ''}`}
+                            disabled={isActive || roleBusy}
+                            onClick={() => handleSwitchRole(r)}
+                          >
+                            <span>{formatRole(r)}</span>
+                            <span className="op-role-switch-tag">{isActive ? 'Active' : 'Switch'}</span>
+                          </button>
+                        );
+                      })}
+                      {activatedRoles.length === 1 && (
+                        <p className="op-role-switch-note">Activate another role below to switch.</p>
+                      )}
+                    </div>
                   )}
+
+                  {canBecomeContributor && (
+                    <button
+                      type="button"
+                      className="op-profile-dropdown-item"
+                      role="menuitem"
+                      onClick={() => openActivateModal('CONTRIBUTOR')}
+                    >
+                      <i className="bi bi-plus-circle" aria-hidden="true"></i>
+                      <span>Become a Contributor</span>
+                    </button>
+                  )}
+
+                  {canBecomeLearner && (
+                    <button
+                      type="button"
+                      className="op-profile-dropdown-item"
+                      role="menuitem"
+                      onClick={() => openActivateModal('LEARNER')}
+                    >
+                      <i className="bi bi-book" aria-hidden="true"></i>
+                      <span>Become a Learner</span>
+                    </button>
+                  )}
+
+                  {canBecomeReviewer && (
+                    <button
+                      type="button"
+                      className="op-profile-dropdown-item"
+                      role="menuitem"
+                      onClick={() => openActivateModal('REVIEWER')}
+                    >
+                      <i className="bi bi-shield-check" aria-hidden="true"></i>
+                      <span>Become a Reviewer</span>
+                    </button>
+                  )}
+
+                  <Link to={settingsPath} className="op-profile-dropdown-item" role="menuitem">
+                    <i className="bi bi-sliders" aria-hidden="true"></i>
+                    <span>Preferences</span>
+                  </Link>
+
+                  <div className="op-profile-dropdown-divider" role="separator" />
+
                   <button
                     type="button"
                     className="op-profile-dropdown-item op-profile-dropdown-danger"
@@ -403,6 +556,88 @@ export default function WorkspaceLayout({
           </div>
         </main>
       </div>
+
+      {activateModalRole && (
+        <div
+          className="op-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="op-activate-role-title"
+          onClick={() => !roleBusy && setActivateModalRole(null)}
+        >
+          <div className="op-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="op-modal-head">
+              <h2 id="op-activate-role-title">Become a {formatRole(activateModalRole)}</h2>
+              <button
+                type="button"
+                className="op-topbar-icon-btn"
+                aria-label="Close role activation dialog"
+                onClick={() => !roleBusy && setActivateModalRole(null)}
+              >
+                <i className="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <p className="op-muted-sm">
+              Your existing {formatRole(role)} role, learning progress, and submissions stay saved under <strong>{user?.email}</strong>. You can switch between activated roles anytime.
+            </p>
+
+            {activateModalRole === 'REVIEWER' && (
+              <div className="op-field">
+                <label htmlFor="op-activate-invite-code">Reviewer invitation code</label>
+                <input
+                  id="op-activate-invite-code"
+                  type="text"
+                  className="op-input"
+                  placeholder="Paste your single-use reviewer invitation code"
+                  value={invitationCode}
+                  onChange={(e) => {
+                    setInvitationCode(e.target.value);
+                    if (roleError) setRoleError('');
+                  }}
+                />
+                <p className="op-field-hint">
+                  Issued by a trusted operator using <code>scripts/issue-reviewer-invite.sh</code>. Even with both Contributor and Reviewer roles, you cannot review your own submissions.
+                </p>
+              </div>
+            )}
+
+            {roleError && (
+              <div className="op-alert op-alert-danger" role="alert">
+                <i className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                <span>{roleError}</span>
+              </div>
+            )}
+
+            <div className="op-modal-actions">
+              <button
+                type="button"
+                className="op-btn op-btn-outline op-btn-sm"
+                disabled={roleBusy}
+                onClick={() => setActivateModalRole(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="op-btn op-btn-outline op-btn-sm"
+                disabled={roleBusy}
+                onClick={() => handleConfirmActivate(false)}
+              >
+                Activate Only
+              </button>
+              <button
+                type="button"
+                className="op-btn op-btn-primary op-btn-sm"
+                disabled={roleBusy}
+                onClick={() => handleConfirmActivate(true)}
+              >
+                {roleBusy ? 'Activating...' : `Activate & Switch to ${formatRole(activateModalRole)}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

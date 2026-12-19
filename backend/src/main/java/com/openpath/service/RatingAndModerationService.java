@@ -11,6 +11,7 @@ import com.openpath.entity.ResourceRating;
 import com.openpath.entity.ResourceReport;
 import com.openpath.entity.User;
 import com.openpath.enums.NotificationType;
+import com.openpath.enums.ReportCategory;
 import com.openpath.enums.ReportStatus;
 import com.openpath.enums.ReportTargetType;
 import com.openpath.exception.BusinessRuleException;
@@ -146,6 +147,7 @@ public class RatingAndModerationService {
         report.setReporter(reporter);
         report.setTargetType(request.targetType());
         report.setTargetId(request.targetId());
+        report.setCategory(request.category() != null ? request.category() : ReportCategory.ACCESSIBILITY_ISSUE);
         report.setReason(request.reason().trim());
         report.setStatus(ReportStatus.OPEN);
 
@@ -270,6 +272,7 @@ public class RatingAndModerationService {
                 r.getReporter().getName(),
                 r.getTargetType(),
                 r.getTargetId(),
+                r.getCategory(),
                 targetSummary,
                 r.getReason(),
                 r.getStatus(),

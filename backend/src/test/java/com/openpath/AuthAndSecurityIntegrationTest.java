@@ -7,6 +7,7 @@ import com.openpath.entity.User;
 import com.openpath.enums.Role;
 import com.openpath.repository.ReviewerInvitationCodeRepository;
 import com.openpath.repository.UserRepository;
+import com.openpath.service.AuthRateLimitService;
 import com.openpath.service.ReviewerInvitationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,8 +61,12 @@ class AuthAndSecurityIntegrationTest {
     @Autowired
     private ReviewerInvitationService invitationService;
 
+    @Autowired
+    private AuthRateLimitService authRateLimitService;
+
     @BeforeEach
     void clearUsers() {
+        authRateLimitService.clearAll();
         invitationRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -301,7 +306,7 @@ class AuthAndSecurityIntegrationTest {
     }
 
     @Test
-    void registerRejectsDuplicateEmail() throws Exception {
+    void registerRejectsDuplicateSameRoleAfterVerifyingPassword() throws Exception {
         String body = """
                 {
                   "name": "Asha Rao",
@@ -315,14 +320,135 @@ class AuthAndSecurityIntegrationTest {
                         .content(body))
                 .andExpect(status().isCreated());
 
+        // Same email + wrong password returns generic 401 without revealing role ownership.
+        String wrongPwBody = """
+                {
+                  "name": "Asha Rao",
+                  "email": "asha@example.com",
+                  "password": "WrongPassword99"
+                }
+                """;
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(wrongPwBody))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid email or password."))
+                .andExpect(jsonPath("$.token").doesNotExist());
+
+        // Same email + correct password + same role returns 409 "You are already registered for this role."
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.message").value("An account with this email already exists."));
+                .andExpect(jsonPath("$.message").value("You are already registered for this role."));
 
         assertEquals(1, userRepository.count());
+        assertEquals(1, userRepository.findByEmail("asha@example.com").orElseThrow().getRoles().size());
+    }
+
+    @Test
+    void registerDirectMultiRoleActivationWithSameEmailPreservesAccountAndRateLimitsFailures() throws Exception {
+        // 1. New user registers as LEARNER
+        String learnerBody = """
+                {
+                  "name": "Teja Learner",
+                  "email": "multi.reg@example.com",
+                  "password": "StrongPass123",
+                  "preferredLanguage": "Telugu",
+                  "role": "LEARNER"
+                }
+                """;
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(learnerBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.role").value("LEARNER"));
+
+        // 2. Same email activates CONTRIBUTOR directly via /api/auth/register without creating second account
+        String contribBody = """
+                {
+                  "name": "Different Name Ignored",
+                  "email": "MULTI.REG@EXAMPLE.COM",
+                  "password": "StrongPass123",
+                  "preferredLanguage": "Hindi",
+                  "role": "CONTRIBUTOR"
+                }
+                """;
+        MvcResult contribResult = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contribBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value(
+                        "Contributor role activated successfully. You can now switch between your roles."
+                ))
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.user.activeRole").value("CONTRIBUTOR"))
+                .andExpect(jsonPath("$.user.roles.length()").value(2))
+                .andExpect(jsonPath("$.user.name").value("Teja Learner"))
+                .andExpect(jsonPath("$.user.preferredLanguage").value("Telugu"))
+                .andReturn();
+
+        assertEquals(1, userRepository.count());
+        String contribToken = objectMapper.readTree(contribResult.getResponse().getContentAsString()).get("token").asText();
+        mockMvc.perform(get("/api/test/contributor").header("Authorization", "Bearer " + contribToken))
+                .andExpect(status().isOk());
+
+        // 3. Invalid Reviewer invite via /api/auth/register/activate-role is rejected before unlocking role
+        mockMvc.perform(post("/api/auth/register/activate-role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "multi.reg@example.com",
+                                  "password": "StrongPass123",
+                                  "role": "REVIEWER",
+                                  "invitationCode": "WRONG-INVITE"
+                                }
+                                """))
+                .andExpect(status().isUnprocessableEntity());
+
+        // 4. Valid Reviewer invite via /api/auth/register/activate-role unlocks REVIEWER directly
+        createInvitation("reg-activate-rev-code", LocalDateTime.now().plusDays(1));
+        MvcResult revResult = mockMvc.perform(post("/api/auth/register/activate-role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "multi.reg@example.com",
+                                  "password": "StrongPass123",
+                                  "role": "REVIEWER",
+                                  "invitationCode": "reg-activate-rev-code"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value(
+                        "Reviewer role activated successfully. You can now switch between your roles."
+                ))
+                .andExpect(jsonPath("$.user.activeRole").value("REVIEWER"))
+                .andExpect(jsonPath("$.user.roles.length()").value(3))
+                .andReturn();
+
+        String revToken = objectMapper.readTree(revResult.getResponse().getContentAsString()).get("token").asText();
+        mockMvc.perform(get("/api/test/reviewer").header("Authorization", "Bearer " + revToken))
+                .andExpect(status().isOk());
+
+        // 5. Existing single-role user stays blocked on repeated wrong passwords (rate limit 429)
+        for (int i = 0; i < 8; i++) {
+            mockMvc.perform(post("/api/auth/register/activate-role")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email":"multi.reg@example.com","password":"WrongPassword","role":"CONTRIBUTOR"}
+                                    """))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/auth/register/activate-role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"multi.reg@example.com","password":"StrongPass123","role":"CONTRIBUTOR"}
+                                """))
+                .andExpect(status().isTooManyRequests());
+
+        assertEquals(1, userRepository.count());
+        assertEquals(3, userRepository.findByEmail("multi.reg@example.com").orElseThrow().getRoles().size());
     }
 
     @Test
@@ -480,6 +606,136 @@ class AuthAndSecurityIntegrationTest {
     void protectedRoleEndpointRejectsAnonymousRequest() throws Exception {
         mockMvc.perform(get("/api/test/reviewer"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ---------- Multi-Role Activation & Switching ----------
+
+    @Test
+    void existingLearnerCanActivateContributorAndSwitchRolesWithoutRelogin() throws Exception {
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Multi Learner","email":"multi@openpath.local","password":"StrongPass123"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String learnerToken = objectMapper.readTree(reg.getResponse().getContentAsString()).get("token").asText();
+
+        // Learner activates CONTRIBUTOR role
+        MvcResult activated = mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + learnerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"CONTRIBUTOR"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.activeRole").value("LEARNER"))
+                .andExpect(jsonPath("$.user.roles.length()").value(2))
+                .andReturn();
+
+        assertEquals(1, userRepository.count());
+
+        // Duplicate role activation returns 409 Conflict
+        mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + learnerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"CONTRIBUTOR"}
+                                """))
+                .andExpect(status().isConflict());
+
+        // While active role is still LEARNER, contributor test endpoint stays 403
+        String refreshedToken = objectMapper.readTree(activated.getResponse().getContentAsString()).get("token").asText();
+        mockMvc.perform(get("/api/test/contributor").header("Authorization", "Bearer " + refreshedToken))
+                .andExpect(status().isForbidden());
+
+        // Switch active role to CONTRIBUTOR without logging out
+        MvcResult switched = mockMvc.perform(post("/api/auth/roles/switch")
+                        .header("Authorization", "Bearer " + refreshedToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"CONTRIBUTOR"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.role").value("CONTRIBUTOR"))
+                .andExpect(jsonPath("$.user.activeRole").value("CONTRIBUTOR"))
+                .andReturn();
+
+        String contributorToken = objectMapper.readTree(switched.getResponse().getContentAsString()).get("token").asText();
+
+        // New JWT enforces CONTRIBUTOR active role (allowed on /test/contributor, denied on /test/learner)
+        mockMvc.perform(get("/api/test/contributor").header("Authorization", "Bearer " + contributorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/test/learner").header("Authorization", "Bearer " + contributorToken))
+                .andExpect(status().isForbidden());
+
+        // Refresh persistence check: /api/auth/me restores CONTRIBUTOR activeRole + both activated roles
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + contributorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeRole").value("CONTRIBUTOR"))
+                .andExpect(jsonPath("$.roles.length()").value(2));
+
+        // Switching to unactivated REVIEWER role returns 403 Forbidden
+        mockMvc.perform(post("/api/auth/roles/switch")
+                        .header("Authorization", "Bearer " + contributorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"REVIEWER"}
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void contributorCanActivateLearnerAndInvitedReviewer() throws Exception {
+        createUserWithRole("Dual User", "dual@openpath.local", "StrongPass123", Role.CONTRIBUTOR);
+        String contribToken = loginAndGetToken("dual@openpath.local", "StrongPass123");
+
+        // Contributor activates LEARNER
+        mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + contribToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"LEARNER"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.roles.length()").value(2));
+
+        // Invalid reviewer invite during activation is rejected (422)
+        mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + contribToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"REVIEWER","invitationCode":"INVALID-CODE"}
+                                """))
+                .andExpect(status().isUnprocessableEntity());
+
+        // Valid single-use invite activates REVIEWER and lets user switch to REVIEWER
+        String validCode = "multi-role-review-invite-2026";
+        createInvitation(validCode, LocalDateTime.now().plusDays(2));
+
+        mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + contribToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"REVIEWER","invitationCode":"%s"}
+                                """.formatted(validCode)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.roles.length()").value(3));
+
+        MvcResult switchToRev = mockMvc.perform(post("/api/auth/roles/switch")
+                        .header("Authorization", "Bearer " + contribToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"REVIEWER"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.activeRole").value("REVIEWER"))
+                .andReturn();
+
+        String reviewerToken = objectMapper.readTree(switchToRev.getResponse().getContentAsString()).get("token").asText();
+        mockMvc.perform(get("/api/test/reviewer").header("Authorization", "Bearer " + reviewerToken))
+                .andExpect(status().isOk());
     }
 
     // ---------- Helper methods ----------

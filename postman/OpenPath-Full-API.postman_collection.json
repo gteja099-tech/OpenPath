@@ -60,6 +60,38 @@
             "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{reviewer_email}}\",\n  \"password\": \"{{reviewer_password}}\"\n}" },
             "url": "{{base_url}}/api/auth/login"
           }
+        },
+        {
+          "name": "Get Current User Profile & Active Role",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{base_url}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Activate Additional Role (e.g. CONTRIBUTOR)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"CONTRIBUTOR\",\n  \"invitationCode\": \"\"\n}" },
+            "url": "{{base_url}}/api/auth/roles/activate"
+          }
+        },
+        {
+          "name": "Switch Active Role (Saves learner_token)",
+          "event": [{
+            "listen": "test",
+            "script": { "type": "text/javascript", "exec": ["const d = pm.response.json(); if (d.token) pm.environment.set('learner_token', d.token);"] }
+          }],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"CONTRIBUTOR\"\n}" },
+            "url": "{{base_url}}/api/auth/roles/switch"
+          }
         }
       ]
     },
@@ -245,6 +277,83 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{reviewer_token}}", "type": "string" }] },
             "method": "GET",
             "url": "{{base_url}}/api/reports/accessibility/export"
+          }
+        },
+        {
+          "name": "Export Accessibility Report (PDF)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{reviewer_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{base_url}}/api/reports/accessibility/export-pdf"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Phase 1 Modules (Transcripts, Accessibility, Verification, Quality)",
+      "item": [
+        {
+          "name": "Check Duplicate Resource URL (Contributor)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{contributor_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{base_url}}/api/resources/check-duplicate?url=https://www.youtube.com/watch?v=testVideo123"
+          }
+        },
+        {
+          "name": "Validate External Resource Link (Contributor/Reviewer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{contributor_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"url\": \"https://docs.oracle.com/javase/tutorial/\"\n}" },
+            "url": "{{base_url}}/api/resources/check-url"
+          }
+        },
+        {
+          "name": "Submit Video Transcript Text (Contributor)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{contributor_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"language\": \"English\",\n  \"fileFormat\": \"TXT\",\n  \"content\": \"00:00 - Introduction\\n00:30 - Arrays overview\"\n}" },
+            "url": "{{base_url}}/api/resources/1/transcripts"
+          }
+        },
+        {
+          "name": "Update Learner Accessibility Settings",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fontScale\": 115,\n  \"lineSpacing\": \"RELAXED\",\n  \"letterSpacing\": \"WIDE\",\n  \"comfortableReading\": true,\n  \"dyslexiaFont\": true,\n  \"highContrast\": false,\n  \"colorTheme\": \"DARK\",\n  \"reduceMotion\": false\n}" },
+            "url": "{{base_url}}/api/preferences"
+          }
+        },
+        {
+          "name": "Reset Learner Accessibility Settings",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "POST",
+            "url": "{{base_url}}/api/preferences/reset"
+          }
+        },
+        {
+          "name": "Revise Completed Learning Path Step (Learner)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "POST",
+            "url": "{{base_url}}/api/enrollments/1/revise/1"
+          }
+        },
+        {
+          "name": "Submit Structured 7-Category Content Report",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{learner_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"targetType\": \"RESOURCE\",\n  \"targetId\": 1,\n  \"category\": \"BROKEN_LINK\",\n  \"reason\": \"External resource URL returned HTTP 404.\"\n}" },
+            "url": "{{base_url}}/api/reports"
           }
         }
       ]

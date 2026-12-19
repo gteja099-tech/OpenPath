@@ -162,29 +162,75 @@ export default function LearningProgressPage() {
                       <div className="op-progress-fill" style={{ width: `${enr.progressPercentage}%` }}></div>
                     </div>
 
+                    {enr.status === 'COMPLETED' && enr.items.length > 0 && (
+                      <div className="op-btn-row" style={{ marginTop: 10 }}>
+                        <Link
+                          to={`/learner/resources/${enr.items[0].resourceId}?revise=1&enrollmentId=${enr.id}&itemId=${enr.items[0].pathItemId}`}
+                          className="op-btn op-btn-outline op-btn-xs"
+                        >
+                          <i className="bi bi-arrow-repeat" aria-hidden="true"></i>
+                          Reopen Completed Path for Revision
+                        </Link>
+                      </div>
+                    )}
+
                     <ul className="op-task-check-list">
-                      {enr.items.map((item) => (
-                        <li key={item.pathItemId} className="op-task-check-item">
-                          <label className="op-check-label">
-                            <input
-                              type="checkbox"
-                              checked={item.completed}
-                              onChange={() => handleToggleStep(enr.id, item)}
-                            />
-                            <span>
-                              <strong>Step {item.stepOrder}:</strong>{' '}
-                              <Link to={`/learner/resources/${item.resourceId}`}>{item.resourceTitle}</Link>{' '}
-                              <span className="op-muted-sm">
-                                ({item.estimatedDurationMinutes} min)
-                                {item.prerequisiteTitle && ` · Requires: ${item.prerequisiteTitle}`}
+                      {enr.items.map((item) => {
+                        const isLocked = item.stepStatus === 'LOCKED';
+                        const badgeClass =
+                          item.stepStatus === 'COMPLETED'
+                            ? 'op-badge-success'
+                            : item.stepStatus === 'LOCKED'
+                              ? 'op-badge-warning'
+                              : item.stepStatus === 'IN_PROGRESS'
+                                ? 'op-badge-teal'
+                                : 'op-badge-neutral';
+                        return (
+                          <li key={item.pathItemId} className="op-task-check-item">
+                            <div>
+                              <label className="op-check-label">
+                                <input
+                                  type="checkbox"
+                                  checked={item.completed}
+                                  disabled={isLocked}
+                                  onChange={() => handleToggleStep(enr.id, item)}
+                                />
+                                <span>
+                                  <strong>Step {item.stepOrder}:</strong>{' '}
+                                  <Link to={`/learner/resources/${item.resourceId}`}>{item.resourceTitle}</Link>{' '}
+                                  <span className="op-muted-sm">
+                                    ({item.estimatedDurationMinutes} min)
+                                    {item.prerequisiteTitle && ` · Requires: ${item.prerequisiteTitle}`}
+                                  </span>
+                                </span>
+                              </label>
+                              {isLocked && item.lockedReason && (
+                                <p className="op-muted-xs" style={{ marginLeft: 26, marginTop: 2 }}>
+                                  Locked: {item.lockedReason}
+                                </p>
+                              )}
+                            </div>
+                            <div className="op-btn-row">
+                              <span className={`op-badge ${badgeClass}`}>
+                                {item.stepStatus || (item.completed ? 'COMPLETED' : 'AVAILABLE')}
                               </span>
-                            </span>
-                          </label>
-                          <span className={`op-badge ${item.completed ? 'op-badge-success' : 'op-badge-neutral'}`}>
-                            {item.completed ? 'Completed' : 'Pending'}
-                          </span>
-                        </li>
-                      ))}
+                              {item.revisionCount > 0 && (
+                                <span className="op-badge op-badge-cream">
+                                  Revised {item.revisionCount}x
+                                </span>
+                              )}
+                              {item.completed && (
+                                <Link
+                                  to={`/learner/resources/${item.resourceId}?revise=1&enrollmentId=${enr.id}&itemId=${item.pathItemId}`}
+                                  className="op-btn op-btn-outline op-btn-xs"
+                                >
+                                  Revise topic
+                                </Link>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </article>
                 ))}

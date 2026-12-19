@@ -58,6 +58,21 @@ public record ResourceRequest(
         String accessibilityNotes,
 
         @Size(max = 120, message = "Content license must be at most 120 characters.")
-        String contentLicense
+        String contentLicense,
+
+        String transcriptSourceType,
+        String captionSourceType,
+        String transcriptLanguage,
+        String transcriptFileFormat,
+        String transcriptContent,
+        String externalTranscriptUrl,
+        String captionLanguage,
+        String captionFileFormat,
+        String captionContent,
+        String externalCaptionUrl,
+        String subject,
+        String resourceCategory,
+        Boolean handwritten,
+        Boolean ownershipConfirmed
 ) {
 }

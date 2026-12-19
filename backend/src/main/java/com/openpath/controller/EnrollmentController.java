@@ -13,6 +13,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -63,5 +64,16 @@ public class EnrollmentController {
     ) {
         User learner = currentUserService.getByEmail(userDetails.getUsername());
         return learningPathService.updateStepProgress(id, itemId, request.completed(), learner);
+    }
+
+    @PostMapping("/{id}/revise/{itemId}")
+    @Operation(summary = "Log a topic revision visit on an already completed step without resetting or inflating progress")
+    public EnrollmentResponse recordRevision(
+            @PathVariable Long id,
+            @PathVariable Long itemId,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return learningPathService.recordRevision(id, itemId, learner);
     }
 }

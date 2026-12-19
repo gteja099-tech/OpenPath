@@ -2,9 +2,12 @@ package com.openpath;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.openpath.entity.ReviewerInvitationCode;
 import com.openpath.entity.User;
 import com.openpath.enums.Role;
+import com.openpath.repository.ReviewerInvitationCodeRepository;
 import com.openpath.repository.UserRepository;
+import com.openpath.service.ReviewerInvitationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +57,12 @@ class Day2CoreWorkflowIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private ReviewerInvitationCodeRepository invitationRepository;
+
+    @Autowired
+    private ReviewerInvitationService invitationService;
+
     private String learnerToken;
     private String otherLearnerToken;
     private String contributorToken;
@@ -84,7 +93,7 @@ class Day2CoreWorkflowIntegrationTest {
                   "difficultyLevel": "BEGINNER",
                   "format": "TEXT_TUTORIAL",
                   "estimatedDurationMinutes": 20,
-                  "resourceUrl": "https://example.org/java-loops-te",
+                  "resourceUrl": "https://docs.oracle.com/javase/tutorial/java/nutsandbolts/for.html",
                   "fileSizeKb": 120,
                   "lowBandwidthFriendly": true,
                   "hasCaptions": false,
@@ -406,6 +415,81 @@ class Day2CoreWorkflowIntegrationTest {
                                 """))
                 .andExpect(status().isOk());
         return id;
+    }
+
+    @Test
+    void dualRoleContributorAndReviewerCannotReviewOrApproveOwnResource() throws Exception {
+        // Cody Contributor activates REVIEWER using a valid single-use invite
+        String invite = "dual-self-review-check-2026";
+        ReviewerInvitationCode inviteCode = new ReviewerInvitationCode();
+        inviteCode.setCodeHash(invitationService.hashInvitationCode(invite));
+        inviteCode.setExpiresAt(java.time.LocalDateTime.now().plusDays(1));
+        invitationRepository.save(inviteCode);
+
+        mockMvc.perform(post("/api/auth/roles/activate")
+                        .header("Authorization", "Bearer " + contributorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"REVIEWER","invitationCode":"%s"}
+                                """.formatted(invite)))
+                .andExpect(status().isOk());
+
+        // Submit a resource while active as CONTRIBUTOR
+        String resourcePayload = """
+                {
+                  "title": "Dual Role Self Review Resource",
+                  "description": "Tests that holding both Contributor and Reviewer never allows self-approval.",
+                  "topic": "Java",
+                  "language": "English",
+                  "difficultyLevel": "BEGINNER",
+                  "format": "ARTICLE",
+                  "estimatedDurationMinutes": 20,
+                  "resourceUrl": "https://docs.oracle.com/javase/tutorial/",
+                  "lowBandwidthFriendly": true,
+                  "hasCaptions": false,
+                  "hasTranscript": true,
+                  "keyboardNavigable": true,
+                  "altTextProvided": true,
+                  "readableContrast": true,
+                  "accessibleFormat": true
+                }
+                """;
+        MvcResult created = mockMvc.perform(post("/api/resources")
+                        .header("Authorization", "Bearer " + contributorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(resourcePayload))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long resourceId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+
+        // Switch active role to REVIEWER
+        MvcResult switched = mockMvc.perform(post("/api/auth/roles/switch")
+                        .header("Authorization", "Bearer " + contributorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"REVIEWER\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String codyAsReviewerToken = objectMapper.readTree(switched.getResponse().getContentAsString()).get("token").asText();
+
+        // Attempt to self-approve -> blocked 403 Forbidden by user ID ownership check
+        mockMvc.perform(patch("/api/resources/" + resourceId + "/review")
+                        .header("Authorization", "Bearer " + codyAsReviewerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "metadataComplete": true,
+                                  "captionsStatus": "NOT_APPLICABLE",
+                                  "transcriptsStatus": "YES",
+                                  "keyboardNavigationStatus": "YES",
+                                  "altTextStatus": "YES",
+                                  "colorContrastStatus": "YES",
+                                  "accessibleFormatStatus": "YES",
+                                  "decision": "APPROVED",
+                                  "feedback": "Self check"
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("cannot review or approve their own resources")));
     }
 
     private void createUser(String name, String email, String password, Role role, String language) {

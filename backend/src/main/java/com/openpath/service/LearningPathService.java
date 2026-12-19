@@ -77,6 +77,21 @@ public class LearningPathService {
         return toPathResponse(saved, contributor);
     }
 
+    @Transactional
+    public LearningPathResponse updatePath(Long pathId, LearningPathRequest request, User contributor) {
+        LearningPath path = findPath(pathId);
+        if (!path.getCreator().getId().equals(contributor.getId())) {
+            throw new ForbiddenOperationException("You can only edit learning paths that you created.");
+        }
+        path.setTitle(request.title().trim());
+        path.setDescription(request.description().trim());
+        path.setTopic(request.topic().trim());
+        path.setLanguage(request.language().trim());
+        path.setDifficultyLevel(request.difficultyLevel());
+        LearningPath saved = pathRepository.save(path);
+        return toPathResponse(saved, contributor);
+    }
+
     @Transactional(readOnly = true)
     public List<LearningPathResponse> listPublishedPaths(
             String topic,
@@ -127,6 +142,13 @@ public class LearningPathService {
 
         if (pathItemRepository.existsByLearningPathIdAndResourceId(pathId, resource.getId())) {
             throw new ConflictException("This resource is already included in the learning path.");
+        }
+
+        List<PathItem> existingItems = pathItemRepository.findByLearningPathIdOrderByStepOrderAscIdAsc(pathId);
+        for (PathItem existing : existingItems) {
+            if (existing.getStepOrder() != null && existing.getStepOrder().equals(request.stepOrder())) {
+                throw new BusinessRuleException("Step number " + request.stepOrder() + " already exists in this learning path.");
+            }
         }
 
         PathItem prerequisite = null;
@@ -207,6 +229,36 @@ public class LearningPathService {
         }
 
         pathItemRepository.delete(item);
+        return toPathResponse(path, contributor);
+    }
+
+    @Transactional
+    public LearningPathResponse reorderItems(Long pathId, List<Long> orderedItemIds, User contributor) {
+        LearningPath path = findPath(pathId);
+        if (!path.getCreator().getId().equals(contributor.getId())) {
+            throw new ForbiddenOperationException("You can only modify learning paths that you created.");
+        }
+
+        List<PathItem> existing = pathItemRepository.findByLearningPathIdOrderByStepOrderAscIdAsc(pathId);
+        if (orderedItemIds == null || orderedItemIds.size() != existing.size()) {
+            throw new BusinessRuleException("Ordered item list must match all steps in this learning path.");
+        }
+
+        Map<Long, PathItem> byId = new HashMap<>();
+        for (PathItem item : existing) {
+            byId.put(item.getId(), item);
+        }
+
+        Set<Long> seen = new HashSet<>();
+        int step = 1;
+        for (Long itemId : orderedItemIds) {
+            if (!seen.add(itemId) || !byId.containsKey(itemId)) {
+                throw new BusinessRuleException("Invalid or duplicate path item in reorder request.");
+            }
+            PathItem target = byId.get(itemId);
+            target.setStepOrder(step++);
+            pathItemRepository.save(target);
+        }
         return toPathResponse(path, contributor);
     }
 
@@ -292,17 +344,46 @@ public class LearningPathService {
         long totalSteps = pathItemRepository.countByLearningPathId(enrollment.getLearningPath().getId());
         long completedSteps = progressRepository.countByEnrollmentIdAndCompletedTrue(enrollmentId);
 
-        int percentage = totalSteps > 0 ? (int) Math.round((completedSteps * 100.0) / totalSteps) : 0;
+        int percentage = totalSteps > 0
+                ? (int) Math.min(100, Math.round((completedSteps * 100.0) / totalSteps))
+                : 0;
         enrollment.setProgressPercentage(percentage);
         if (totalSteps > 0 && completedSteps >= totalSteps) {
             enrollment.setStatus(EnrollmentStatus.COMPLETED);
-            enrollment.setCompletedAt(LocalDateTime.now());
+            if (enrollment.getCompletedAt() == null) {
+                enrollment.setCompletedAt(LocalDateTime.now());
+            }
         } else {
             enrollment.setStatus(EnrollmentStatus.IN_PROGRESS);
             enrollment.setCompletedAt(null);
         }
         Enrollment updated = enrollmentRepository.save(enrollment);
         return toEnrollmentResponse(updated);
+    }
+
+    /**
+     * Records a revision visit on an already completed topic without resetting progress
+     * or changing the original completion timestamp or 100% completion percentage.
+     */
+    @Transactional
+    public EnrollmentResponse recordRevision(Long enrollmentId, Long pathItemId, User learner) {
+        Enrollment enrollment = findEnrollment(enrollmentId);
+        if (!enrollment.getLearner().getId().equals(learner.getId())) {
+            throw new ForbiddenOperationException("You can only revise topics inside your own enrollment.");
+        }
+
+        Progress progress = progressRepository.findByEnrollmentIdAndPathItemId(enrollmentId, pathItemId)
+                .orElseThrow(() -> new BusinessRuleException("Complete this topic before logging a revision session."));
+
+        if (!progress.isCompleted()) {
+            throw new BusinessRuleException("Complete this topic before logging a revision session.");
+        }
+
+        progress.setRevisionCount(progress.getRevisionCount() + 1);
+        progress.setLastRevisedAt(LocalDateTime.now());
+        progressRepository.save(progress);
+
+        return toEnrollmentResponse(enrollment);
     }
 
     /**
@@ -353,7 +434,11 @@ public class LearningPathService {
                     item.getStepOrder(),
                     item.getPrerequisiteItem() != null ? item.getPrerequisiteItem().getId() : null,
                     item.getPrerequisiteItem() != null ? item.getPrerequisiteItem().getResource().getTitle() : null,
-                    item.getNotes()
+                    item.getNotes(),
+                    item.getChapterNumber(),
+                    item.getChapterTitle(),
+                    item.getPdfPageStart(),
+                    item.getPdfPageEnd()
             ));
         }
 
@@ -400,12 +485,37 @@ public class LearningPathService {
 
         List<ProgressItemResponse> items = new ArrayList<>();
         int completedCount = 0;
+        boolean assignedInProgress = false;
         for (PathItem item : pathItems) {
             Progress p = progressByItem.get(item.getId());
             boolean completed = p != null && p.isCompleted();
             if (completed) {
                 completedCount++;
             }
+
+            boolean prereqDone = true;
+            String lockedReason = null;
+            if (item.getPrerequisiteItem() != null) {
+                Progress prereqProg = progressByItem.get(item.getPrerequisiteItem().getId());
+                prereqDone = prereqProg != null && prereqProg.isCompleted();
+                if (!prereqDone) {
+                    lockedReason = "Complete " + item.getPrerequisiteItem().getResource().getTitle()
+                            + " before continuing to " + item.getResource().getTitle() + ".";
+                }
+            }
+
+            String stepStatus;
+            if (completed) {
+                stepStatus = "COMPLETED";
+            } else if (!prereqDone) {
+                stepStatus = "LOCKED";
+            } else if (!assignedInProgress && enrollment.getProgressPercentage() > 0) {
+                stepStatus = "IN_PROGRESS";
+                assignedInProgress = true;
+            } else {
+                stepStatus = "AVAILABLE";
+            }
+
             items.add(new ProgressItemResponse(
                     item.getId(),
                     item.getStepOrder(),
@@ -415,7 +525,11 @@ public class LearningPathService {
                     item.getPrerequisiteItem() != null ? item.getPrerequisiteItem().getId() : null,
                     item.getPrerequisiteItem() != null ? item.getPrerequisiteItem().getResource().getTitle() : null,
                     completed,
-                    p != null ? p.getCompletedAt() : null
+                    p != null ? p.getCompletedAt() : null,
+                    stepStatus,
+                    lockedReason,
+                    p != null ? p.getRevisionCount() : 0,
+                    p != null ? p.getLastRevisedAt() : null
             ));
         }
 

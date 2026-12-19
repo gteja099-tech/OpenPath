@@ -3,11 +3,16 @@ package com.openpath.service;
 import com.openpath.dto.AccessibilityReviewRequest;
 import com.openpath.dto.AccessibilityReviewResponse;
 import com.openpath.dto.BookmarkResponse;
+import com.openpath.dto.CaptionResponse;
+import com.openpath.dto.DuplicateCheckResponse;
+import com.openpath.dto.DuplicateCheckResponse.DuplicateMatch;
 import com.openpath.dto.PagedResponse;
 import com.openpath.dto.RecommendedResourceResponse;
 import com.openpath.dto.ResourceDetailResponse;
 import com.openpath.dto.ResourceRequest;
 import com.openpath.dto.ResourceResponse;
+import com.openpath.dto.TranscriptResponse;
+import com.openpath.dto.UrlCheckResponse;
 import com.openpath.entity.AccessibilityReview;
 import com.openpath.entity.Bookmark;
 import com.openpath.entity.LearnerPreference;
@@ -16,6 +21,7 @@ import com.openpath.entity.ResourceView;
 import com.openpath.entity.User;
 import com.openpath.enums.ChecklistStatus;
 import com.openpath.enums.DifficultyLevel;
+import com.openpath.enums.MediaReviewStatus;
 import com.openpath.enums.NotificationType;
 import com.openpath.enums.ResourceFormat;
 import com.openpath.enums.ResourceStatus;
@@ -28,19 +34,24 @@ import com.openpath.repository.AccessibilityReviewRepository;
 import com.openpath.repository.BookmarkRepository;
 import com.openpath.repository.LearningResourceRepository;
 import com.openpath.repository.ResourceViewRepository;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -56,6 +67,8 @@ public class ResourceService {
     private final ResourceViewRepository viewRepository;
     private final LearnerPreferenceService preferenceService;
     private final NotificationService notificationService;
+    private final UrlSafetyService urlSafetyService;
+    private final TranscriptCaptionService transcriptCaptionService;
 
     public ResourceService(
             LearningResourceRepository resourceRepository,
@@ -63,7 +76,9 @@ public class ResourceService {
             BookmarkRepository bookmarkRepository,
             ResourceViewRepository viewRepository,
             LearnerPreferenceService preferenceService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            UrlSafetyService urlSafetyService,
+            @Lazy TranscriptCaptionService transcriptCaptionService
     ) {
         this.resourceRepository = resourceRepository;
         this.reviewRepository = reviewRepository;
@@ -71,11 +86,15 @@ public class ResourceService {
         this.viewRepository = viewRepository;
         this.preferenceService = preferenceService;
         this.notificationService = notificationService;
+        this.urlSafetyService = urlSafetyService;
+        this.transcriptCaptionService = transcriptCaptionService;
     }
 
     @Transactional
     public ResourceResponse submitResource(ResourceRequest request, User contributor) {
-        validateResourceUrl(request.resourceUrl());
+        urlSafetyService.validateResourceUrl(request.resourceUrl());
+        ensureNoDuplicateExternalUrl(request.resourceUrl(), null);
+        validateLowBandwidthEvidence(request);
 
         LearningResource resource = new LearningResource();
         applyResourceFields(resource, request);
@@ -84,6 +103,7 @@ public class ResourceService {
         resource.setPublished(false);
 
         LearningResource saved = resourceRepository.save(resource);
+        transcriptCaptionService.validateAndSyncInlineTracks(saved, request, false);
         return toResponse(saved, false);
     }
 
@@ -95,15 +115,77 @@ public class ResourceService {
             throw new ForbiddenOperationException("You can only edit resources that you submitted.");
         }
 
-        validateResourceUrl(request.resourceUrl());
+        urlSafetyService.validateResourceUrl(request.resourceUrl());
+        ensureNoDuplicateExternalUrl(request.resourceUrl(), resourceId);
+        validateLowBandwidthEvidence(request);
         applyResourceFields(resource, request);
+
+        if (resource.getStatus() != ResourceStatus.PENDING_REVIEW) {
+            resource.setResubmissionCount(resource.getResubmissionCount() + 1);
+        }
 
         // Any edit resets publication and sends the resource back to the review queue.
         resource.setStatus(ResourceStatus.PENDING_REVIEW);
         resource.setPublished(false);
 
         LearningResource saved = resourceRepository.save(resource);
+        transcriptCaptionService.validateAndSyncInlineTracks(saved, request, true);
         return toResponse(saved, false);
+    }
+
+    @Transactional(readOnly = true)
+    public DuplicateCheckResponse checkDuplicates(String rawUrl, Long excludeResourceId) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return new DuplicateCheckResponse(false, "", null, List.of());
+        }
+        String normalized = urlSafetyService.normalizeUrl(rawUrl);
+        String videoId = urlSafetyService.extractVideoExternalId(rawUrl);
+
+        Map<Long, LearningResource> seen = new LinkedHashMap<>();
+        List<LearningResource> urlMatches = excludeResourceId != null
+                ? resourceRepository.findByNormalizedUrlAndIdNot(normalized, excludeResourceId)
+                : resourceRepository.findByNormalizedUrl(normalized);
+        for (LearningResource r : urlMatches) {
+            if (r.getStatus() != ResourceStatus.REJECTED) {
+                seen.put(r.getId(), r);
+            }
+        }
+        if (videoId != null) {
+            List<LearningResource> vidMatches = excludeResourceId != null
+                    ? resourceRepository.findByVideoExternalIdAndIdNot(videoId, excludeResourceId)
+                    : resourceRepository.findByVideoExternalId(videoId);
+            for (LearningResource r : vidMatches) {
+                if (r.getStatus() != ResourceStatus.REJECTED) {
+                    seen.put(r.getId(), r);
+                }
+            }
+        }
+
+        List<DuplicateMatch> matches = new ArrayList<>();
+        for (LearningResource r : seen.values()) {
+            matches.add(new DuplicateMatch(
+                    r.getId(),
+                    r.getTitle(),
+                    r.getContributor().getName(),
+                    r.getStatus(),
+                    r.isPublished()
+            ));
+        }
+        return new DuplicateCheckResponse(!matches.isEmpty(), normalized, videoId, matches);
+    }
+
+    @Transactional
+    public UrlCheckResponse verifyResourceLink(Long resourceId, String overrideUrl, boolean probeNetwork) {
+        if (resourceId != null) {
+            LearningResource resource = findResource(resourceId);
+            String targetUrl = (overrideUrl != null && !overrideUrl.isBlank()) ? overrideUrl : resource.getResourceUrl();
+            UrlCheckResponse result = urlSafetyService.checkExternalUrl(targetUrl, probeNetwork);
+            resource.setLastLinkCheckStatus(result.status());
+            resource.setLastLinkCheckedAt(LocalDateTime.now());
+            resourceRepository.save(resource);
+            return result;
+        }
+        return urlSafetyService.checkExternalUrl(overrideUrl, probeNetwork);
     }
 
     @Transactional(readOnly = true)
@@ -161,6 +243,9 @@ public class ResourceService {
             if (request.accessibleFormatStatus() == ChecklistStatus.NO) {
                 throw new BusinessRuleException("Cannot publish a resource whose document format is marked inaccessible.");
             }
+            if (resource.getFormat() == ResourceFormat.VIDEO && request.captionsStatus() == ChecklistStatus.NO) {
+                throw new BusinessRuleException("Cannot approve a video whose captions were marked Not Satisfied; request corrections first.");
+            }
             resource.setPublished(true);
             resource.setStatus(ResourceStatus.APPROVED);
         } else {
@@ -187,11 +272,21 @@ public class ResourceService {
         review.setAltTextStatus(request.altTextStatus());
         review.setColorContrastStatus(request.colorContrastStatus());
         review.setAccessibleFormatStatus(request.accessibleFormatStatus());
+        review.setLinkValidityStatus(defaultChecklist(request.linkValidityStatus()));
+        review.setLanguageAccuracyStatus(defaultChecklist(request.languageAccuracyStatus()));
+        review.setLicenseInfoStatus(defaultChecklist(request.licenseInfoStatus()));
+        review.setLowBandwidthStatus(defaultChecklist(request.lowBandwidthStatus()));
         review.setDecision(request.decision());
         review.setFeedback(request.feedback() != null ? request.feedback().trim() : null);
         review.setReviewedAt(now);
 
         AccessibilityReview savedReview = reviewRepository.save(review);
+
+        transcriptCaptionService.updateReviewStatusesForResource(
+                resourceId,
+                toMediaReviewStatus(request.transcriptsStatus()),
+                toMediaReviewStatus(request.captionsStatus())
+        );
 
         // Notify the contributor about the review outcome.
         NotificationType notificationType;
@@ -219,7 +314,7 @@ public class ResourceService {
     public List<AccessibilityReviewResponse> getReviewHistoryForResource(Long resourceId, User currentUser) {
         LearningResource resource = findResource(resourceId);
         if (!resource.isPublished()
-                && currentUser.getRole() != Role.REVIEWER
+                && !hasActiveRole(Role.REVIEWER, currentUser)
                 && !resource.getContributor().getId().equals(currentUser.getId())) {
             throw new ForbiddenOperationException("You do not have permission to view review history for this resource.");
         }
@@ -251,6 +346,33 @@ public class ResourceService {
             int size,
             User currentUser
     ) {
+        return searchApprovedResources(
+                q, topic, language, difficulty, format, maxDuration, maxFileSizeKb,
+                lowBandwidthOnly, requireCaptions, requireTranscripts, requireKeyboardNav,
+                false, minRating, sortBy, page, size, currentUser
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ResourceResponse> searchApprovedResources(
+            String q,
+            String topic,
+            String language,
+            DifficultyLevel difficulty,
+            ResourceFormat format,
+            Integer maxDuration,
+            Integer maxFileSizeKb,
+            boolean lowBandwidthOnly,
+            boolean requireCaptions,
+            boolean requireTranscripts,
+            boolean requireKeyboardNav,
+            boolean handwrittenOnly,
+            Double minRating,
+            String sortBy,
+            int page,
+            int size,
+            User currentUser
+    ) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 50);
 
@@ -269,6 +391,7 @@ public class ResourceService {
                 requireCaptions,
                 requireTranscripts,
                 requireKeyboardNav,
+                handwrittenOnly,
                 minRating,
                 pageable
         );
@@ -364,7 +487,7 @@ public class ResourceService {
         LearningResource resource = findResource(resourceId);
 
         boolean isOwner = resource.getContributor().getId().equals(currentUser.getId());
-        boolean isReviewer = currentUser.getRole() == Role.REVIEWER;
+        boolean isReviewer = hasActiveRole(Role.REVIEWER, currentUser);
 
         if (!resource.isPublished() && !isOwner && !isReviewer) {
             throw new ForbiddenOperationException("This resource has not been approved and published yet.");
@@ -410,7 +533,10 @@ public class ResourceService {
             }
         }
 
-        return new ResourceDetailResponse(toResponse(resource, bookmarked), latestReview, alternatives);
+        List<TranscriptResponse> transcripts = transcriptCaptionService.getTranscriptsUnchecked(resourceId);
+        List<CaptionResponse> captions = transcriptCaptionService.getCaptionsUnchecked(resourceId);
+
+        return new ResourceDetailResponse(toResponse(resource, bookmarked), latestReview, transcripts, captions, alternatives);
     }
 
     @Transactional
@@ -455,6 +581,15 @@ public class ResourceService {
 
     public ResourceResponse toResponse(LearningResource r, boolean bookmarked) {
         long views = viewRepository.countByResourceId(r.getId());
+        AccessibilityReview latest = reviewRepository.findTopByResourceIdOrderByReviewedAtDesc(r.getId()).orElse(null);
+        boolean approvedAudit = r.isPublished() && r.getStatus() == ResourceStatus.APPROVED && latest != null;
+        boolean verifiedCaptions = approvedAudit && latest.getCaptionsStatus() == ChecklistStatus.YES;
+        boolean verifiedTranscript = approvedAudit && latest.getTranscriptsStatus() == ChecklistStatus.YES;
+        boolean verifiedKeyboard = approvedAudit && latest.getKeyboardNavigationStatus() == ChecklistStatus.YES;
+        boolean verifiedFormat = approvedAudit && latest.getAccessibleFormatStatus() == ChecklistStatus.YES;
+        boolean verifiedLowBw = approvedAudit && (latest.getLowBandwidthStatus() == ChecklistStatus.YES
+                || (latest.getLowBandwidthStatus() == ChecklistStatus.UNKNOWN && r.isLowBandwidthFriendly()));
+
         return new ResourceResponse(
                 r.getId(),
                 r.getTitle(),
@@ -463,12 +598,21 @@ public class ResourceService {
                 r.getLanguage(),
                 r.getDifficultyLevel(),
                 r.getFormat(),
+                r.getSubmissionMethod(),
+                r.getSubject() != null ? r.getSubject() : r.getTopic(),
+                r.getResourceCategory(),
+                r.isHandwritten(),
+                r.isOwnershipConfirmed(),
+                r.getOriginalFilename(),
+                r.getPageCount(),
                 r.getEstimatedDurationMinutes(),
                 r.getResourceUrl(),
                 r.getFileSizeKb(),
                 r.isLowBandwidthFriendly(),
                 r.isHasCaptions(),
+                r.getCaptionSourceType(),
                 r.isHasTranscript(),
+                r.getTranscriptSourceType(),
                 r.isKeyboardNavigable(),
                 r.isAltTextProvided(),
                 r.isReadableContrast(),
@@ -476,18 +620,34 @@ public class ResourceService {
                 r.getAccessibilityNotes(),
                 r.getContentLicense(),
                 r.getStatus(),
+                r.getResubmissionCount(),
                 r.isPublished(),
                 r.getContributor().getName(),
                 r.getContributor().getId(),
                 r.getReviewer() != null ? r.getReviewer().getName() : null,
                 r.getReviewerFeedback(),
                 r.getReviewedAt(),
+                r.getLastLinkCheckStatus(),
+                approvedAudit,
+                verifiedCaptions,
+                verifiedTranscript,
+                verifiedKeyboard,
+                verifiedFormat,
+                verifiedLowBw,
                 r.getAverageRating(),
                 r.getRatingCount(),
                 bookmarked,
                 views,
                 r.getCreatedAt(),
-                r.getUpdatedAt()
+                r.getUpdatedAt(),
+                r.getEducatorName(),
+                r.getThumbnailUrl(),
+                r.getCourseSlug(),
+                r.getChapterNumber(),
+                r.getChapterTitle(),
+                r.getPdfPageStart(),
+                r.getPdfPageEnd(),
+                r.getNotesResourceId()
         );
     }
 
@@ -504,21 +664,51 @@ public class ResourceService {
                 review.getAltTextStatus(),
                 review.getColorContrastStatus(),
                 review.getAccessibleFormatStatus(),
+                review.getLinkValidityStatus(),
+                review.getLanguageAccuracyStatus(),
+                review.getLicenseInfoStatus(),
+                review.getLowBandwidthStatus(),
                 review.getDecision(),
                 review.getFeedback(),
                 review.getReviewedAt()
         );
     }
 
+    private boolean hasActiveRole(Role targetRole, User currentUser) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            String expected = "ROLE_" + targetRole.name();
+            for (GrantedAuthority authority : auth.getAuthorities()) {
+                if (expected.equals(authority.getAuthority())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return currentUser.hasRole(targetRole);
+    }
+
     private void applyResourceFields(LearningResource resource, ResourceRequest request) {
         resource.setTitle(request.title().trim());
         resource.setDescription(request.description().trim());
         resource.setTopic(request.topic().trim());
+        resource.setSubject(request.subject() != null && !request.subject().isBlank() ? request.subject().trim() : request.topic().trim());
+        resource.setResourceCategory(request.resourceCategory() != null ? request.resourceCategory().trim() : null);
+        if (request.handwritten() != null) {
+            resource.setHandwritten(request.handwritten());
+        }
+        if (request.ownershipConfirmed() != null) {
+            resource.setOwnershipConfirmed(request.ownershipConfirmed());
+        }
         resource.setLanguage(request.language().trim());
         resource.setDifficultyLevel(request.difficultyLevel());
         resource.setFormat(request.format());
         resource.setEstimatedDurationMinutes(request.estimatedDurationMinutes());
-        resource.setResourceUrl(request.resourceUrl().trim());
+        if (!"FILE_UPLOAD".equals(resource.getSubmissionMethod())) {
+            resource.setResourceUrl(request.resourceUrl().trim());
+            resource.setNormalizedUrl(urlSafetyService.normalizeUrl(request.resourceUrl()));
+            resource.setVideoExternalId(urlSafetyService.extractVideoExternalId(request.resourceUrl()));
+        }
         resource.setFileSizeKb(request.fileSizeKb());
         resource.setLowBandwidthFriendly(request.lowBandwidthFriendly());
         resource.setHasCaptions(request.hasCaptions());
@@ -531,22 +721,44 @@ public class ResourceService {
         resource.setContentLicense(request.contentLicense() != null ? request.contentLicense().trim() : "Open Educational Resource / Link Only");
     }
 
-    private void validateResourceUrl(String rawUrl) {
-        String url = rawUrl.trim();
-        // Allow bundled copyright-free sample files under /samples/ as well as http(s) URLs.
-        if (url.startsWith("/samples/") && !url.contains("..")) {
+    private void ensureNoDuplicateExternalUrl(String rawUrl, Long excludeResourceId) {
+        if (rawUrl == null
+                || rawUrl.trim().startsWith("/samples/")
+                || rawUrl.trim().startsWith("/courses/")
+                || rawUrl.trim().matches("^/api/resources/\\d+/file$")) {
             return;
         }
-        try {
-            URI uri = URI.create(url);
-            String scheme = uri.getScheme();
-            if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
-                    || uri.getHost() == null || uri.getHost().isBlank()) {
-                throw new BusinessRuleException("Resource URL must be a valid http:// or https:// web address.");
-            }
-        } catch (IllegalArgumentException exception) {
-            throw new BusinessRuleException("Resource URL is not valid.");
+        DuplicateCheckResponse dup = checkDuplicates(rawUrl, excludeResourceId);
+        if (dup.duplicateFound() && !dup.matches().isEmpty()) {
+            DuplicateMatch first = dup.matches().get(0);
+            throw new ConflictException(
+                    "A resource with this exact URL or video already exists: \"" + first.title() + "\" (" + first.status() + ")."
+            );
         }
+    }
+
+    private void validateLowBandwidthEvidence(ResourceRequest request) {
+        if (request.format() == ResourceFormat.VIDEO
+                && request.lowBandwidthFriendly()
+                && request.fileSizeKb() != null
+                && request.fileSizeKb() > 50000
+                && !request.hasTranscript()
+                && (request.transcriptContent() == null || request.transcriptContent().isBlank())) {
+            throw new BusinessRuleException(
+                    "Large videos (> 50 MB) require a transcript or text alternative before marking Low-Bandwidth Friendly."
+            );
+        }
+    }
+
+    private ChecklistStatus defaultChecklist(ChecklistStatus status) {
+        return status != null ? status : ChecklistStatus.UNKNOWN;
+    }
+
+    private MediaReviewStatus toMediaReviewStatus(ChecklistStatus status) {
+        if (status == ChecklistStatus.YES) return MediaReviewStatus.VERIFIED;
+        if (status == ChecklistStatus.NO) return MediaReviewStatus.NOT_SATISFIED;
+        if (status == ChecklistStatus.NOT_APPLICABLE) return MediaReviewStatus.NOT_APPLICABLE;
+        return MediaReviewStatus.PENDING_REVIEW;
     }
 
     private Sort buildSort(String sortBy) {

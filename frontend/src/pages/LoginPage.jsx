@@ -18,7 +18,12 @@ export default function LoginPage() {
   });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
-  const [successMessage] = useState(location.state?.registeredMessage || '');
+  const [successMessage] = useState(
+    location.state?.registeredMessage ||
+      (location.state?.multiRoleHint
+        ? 'Sign in with your password to activate an additional role from your profile menu.'
+        : '')
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 

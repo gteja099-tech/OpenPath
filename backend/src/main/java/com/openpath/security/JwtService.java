@@ -1,6 +1,7 @@
 package com.openpath.security;
 
 import com.openpath.entity.User;
+import com.openpath.enums.Role;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -11,7 +12,10 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Creates and validates JSON Web Tokens (JWT).
@@ -40,20 +44,54 @@ public class JwtService {
     }
 
     /**
-     * Builds a signed token for a logged-in user.
+     * Builds a signed token for a logged-in user using their default role.
      */
     public String generateToken(User user) {
+        return generateToken(user, user.getRole());
+    }
+
+    /**
+     * Builds a signed token pinned to a specific verified activeRole.
+     */
+    public String generateToken(User user, Role activeRole) {
         Date issuedAt = new Date();
         Date expiresAt = new Date(issuedAt.getTime() + expirationMs);
 
+        Role resolvedActiveRole = activeRole != null ? activeRole : user.getRole();
+        List<String> roleNames = new ArrayList<>();
+        for (Role r : user.getRoles()) {
+            roleNames.add(r.name());
+        }
+
         return Jwts.builder()
                 .subject(user.getEmail())
-                .claim("role", user.getRole().name())
+                .claim("role", resolvedActiveRole.name())
+                .claim("activeRole", resolvedActiveRole.name())
+                .claim("roles", roleNames)
                 .claim("userId", user.getId())
                 .issuedAt(issuedAt)
                 .expiration(expiresAt)
                 .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
+    }
+
+    /**
+     * Reads the activeRole (falling back to role) stored inside the JWT claims.
+     */
+    public Role extractActiveRole(String token) {
+        Claims claims = parseClaims(token);
+        String raw = claims.get("activeRole", String.class);
+        if (raw == null || raw.isBlank()) {
+            raw = claims.get("role", String.class);
+        }
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Role.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
     }
 
     /**

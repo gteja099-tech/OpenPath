@@ -20,6 +20,10 @@ public record AccessibilityReviewResponse(
         ChecklistStatus altTextStatus,
         ChecklistStatus colorContrastStatus,
         ChecklistStatus accessibleFormatStatus,
+        ChecklistStatus linkValidityStatus,
+        ChecklistStatus languageAccuracyStatus,
+        ChecklistStatus licenseInfoStatus,
+        ChecklistStatus lowBandwidthStatus,
         ResourceStatus decision,
         String feedback,
         LocalDateTime reviewedAt

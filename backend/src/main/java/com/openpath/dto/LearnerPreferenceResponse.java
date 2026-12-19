@@ -15,6 +15,14 @@ public record LearnerPreferenceResponse(
         boolean requireKeyboardNav,
         boolean remindersEnabled,
         String reminderTime,
+        int fontScale,
+        String lineSpacing,
+        String letterSpacing,
+        boolean comfortableReading,
+        boolean dyslexiaFont,
+        boolean highContrast,
+        String colorTheme,
+        boolean reduceMotion,
         LocalDateTime updatedAt
 ) {
 }

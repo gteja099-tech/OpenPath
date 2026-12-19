@@ -70,6 +70,16 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.UNPROCESSABLE_ENTITY, "Business rule violation", exception.getMessage(), null);
     }
 
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiError> handleRateLimit(RateLimitExceededException exception) {
+        return buildError(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded", exception.getMessage(), null);
+    }
+
+    @ExceptionHandler(AiProviderException.class)
+    public ResponseEntity<ApiError> handleAiProviderError(AiProviderException exception) {
+        return buildError(HttpStatus.SERVICE_UNAVAILABLE, "AI service unavailable", exception.getMessage(), null);
+    }
+
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<ApiError> handleBadCredentials(BadCredentialsException exception) {
         // We do not reveal whether the email or the password was wrong.

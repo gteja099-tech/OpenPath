@@ -180,10 +180,27 @@ else
   check "Demo REVIEWER credentials are configured in .env" "missing" "present"
 fi
 
+# ---------- Multi-Role RBAC (Activate & Switch) ----------
+STATUS="$(request POST /api/auth/roles/activate "$LEARNER_TOKEN" '{"role":"CONTRIBUTOR"}' "$TMP_DIR/activate-contrib.json")"
+check "Learner activates CONTRIBUTOR role (200)" "$STATUS" "200"
+check "Activated user now owns 2 roles" "$(jq -r '.user.roles | length' "$TMP_DIR/activate-contrib.json")" "2"
+
+STATUS="$(request POST /api/auth/roles/switch "$LEARNER_TOKEN" '{"role":"REVIEWER"}' "$TMP_DIR/switch-unauth.json")"
+check "Switching to unactivated REVIEWER role returns 403" "$STATUS" "403"
+
+STATUS="$(request POST /api/auth/roles/switch "$LEARNER_TOKEN" '{"role":"CONTRIBUTOR"}' "$TMP_DIR/switch-contrib.json")"
+check "Switching to activated CONTRIBUTOR role returns 200" "$STATUS" "200"
+SWITCHED_CONTRIB_TOKEN="$(jq -r '.token // empty' "$TMP_DIR/switch-contrib.json")"
+STATUS="$(request GET /api/test/contributor "$SWITCHED_CONTRIB_TOKEN" "" "$TMP_DIR/switched-contrib-check.json")"
+check "Switched CONTRIBUTOR token accesses contributor endpoint (200)" "$STATUS" "200"
+STATUS="$(request GET /api/test/learner "$SWITCHED_CONTRIB_TOKEN" "" "$TMP_DIR/switched-learner-denied.json")"
+check "Switched CONTRIBUTOR token is denied learner endpoint (403)" "$STATUS" "403"
+
 # ---------- OpenAPI / Swagger ----------
 STATUS="$(request GET /v3/api-docs "" "" "$TMP_DIR/openapi.json")"
 check "OpenAPI JSON is available" "$STATUS" "200"
 check "OpenAPI lists register endpoint" "$(jq -r '.paths | has("/api/auth/register")' "$TMP_DIR/openapi.json")" "true"
+check "OpenAPI lists role switch endpoint" "$(jq -r '.paths | has("/api/auth/roles/switch")' "$TMP_DIR/openapi.json")" "true"
 
 # ---------- Summary ----------
 printf "%b" "$RESULTS"

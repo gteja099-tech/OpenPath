@@ -23,7 +23,7 @@ export default function AiCompanionPage() {
   useEffect(() => {
     async function init() {
       try {
-        const resPage = await searchApprovedResources({ page: 0, size: 20 });
+        const resPage = await searchApprovedResources({ page: 0, size: 50 });
         const list = resPage.content || [];
         setResources(list);
         const pdfFirst = list.find((r) => r.format === 'PDF') || list[0] || null;

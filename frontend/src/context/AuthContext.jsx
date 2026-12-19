@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { getCurrentUser } from '../api/authApi';
+import { activateUserRole, getCurrentUser, switchUserRole } from '../api/authApi';
 
 const TOKEN_KEY = 'openpath_token';
 const USER_KEY = 'openpath_user';
@@ -7,8 +7,25 @@ const WELCOME_KEY = 'openpath_welcome_msg';
 
 const AuthContext = createContext(null);
 
+function normalizeUserPayload(rawUser) {
+  if (!rawUser) {
+    return null;
+  }
+  const activeRole = rawUser.activeRole || rawUser.role || 'LEARNER';
+  const roles = Array.isArray(rawUser.roles) && rawUser.roles.length > 0
+    ? rawUser.roles
+    : [activeRole];
+
+  return {
+    ...rawUser,
+    role: activeRole,
+    activeRole,
+    roles,
+  };
+}
+
 /**
- * Keeps the logged-in user and JWT available across page refreshes.
+ * Keeps the logged-in user, active role, activated roles, and JWT available across page refreshes.
  * - While a saved token is being verified on initial load, `initializing`
  *   stays true so ProtectedRoute shows a loader rather than flashing /login.
  * - Plaintext passwords are never stored in browser storage.
@@ -21,7 +38,7 @@ export function AuthProvider({ children }) {
       return null;
     }
     try {
-      return JSON.parse(savedUser);
+      return normalizeUserPayload(JSON.parse(savedUser));
     } catch {
       return null;
     }
@@ -33,14 +50,16 @@ export function AuthProvider({ children }) {
   const [initializing, setInitializing] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
 
   function saveSession(newToken, newUser, nextWelcomeMessage = '') {
+    const normalizedUser = normalizeUserPayload(newUser);
     localStorage.setItem(TOKEN_KEY, newToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(newUser));
+    localStorage.setItem(USER_KEY, JSON.stringify(normalizedUser));
     setToken(newToken);
-    setUser(newUser);
+    setUser(normalizedUser);
     if (nextWelcomeMessage) {
       sessionStorage.setItem(WELCOME_KEY, nextWelcomeMessage);
       setWelcomeMessage(nextWelcomeMessage);
     }
+    return normalizedUser;
   }
 
   function clearSession() {
@@ -57,6 +76,31 @@ export function AuthProvider({ children }) {
     setWelcomeMessage('');
   }
 
+  async function activateRole(targetRole, invitationCode = '', switchImmediately = true) {
+    const payload = { role: targetRole };
+    if (targetRole === 'REVIEWER' && invitationCode) {
+      payload.invitationCode = invitationCode.trim();
+    }
+
+    const activated = await activateUserRole(payload);
+    let latestData = activated;
+    let statusMessage = activated.message;
+
+    if (switchImmediately) {
+      latestData = await switchUserRole({ role: targetRole });
+      statusMessage = `${activated.message} Switched active role to ${formatRoleWord(targetRole)}.`;
+    }
+
+    const savedUser = saveSession(latestData.token, latestData.user, statusMessage);
+    return { ...latestData, user: savedUser };
+  }
+
+  async function switchRole(targetRole) {
+    const switched = await switchUserRole({ role: targetRole });
+    const savedUser = saveSession(switched.token, switched.user, switched.message);
+    return { ...switched, user: savedUser };
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -68,7 +112,7 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const freshUser = await getCurrentUser();
+        const freshUser = normalizeUserPayload(await getCurrentUser());
         if (!cancelled) {
           localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
           setUser(freshUser);
@@ -110,21 +154,29 @@ export function AuthProvider({ children }) {
   const value = {
     token,
     user,
-    isAuthenticated: Boolean(token && user),
     initializing,
+    isAuthenticated: Boolean(token && user),
     welcomeMessage,
-    dismissWelcome,
     saveSession,
+    clearSession,
     logout: clearSession,
+    dismissWelcome,
+    activateRole,
+    switchRole,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+function formatRoleWord(role) {
+  if (!role) return '';
+  return role.charAt(0) + role.slice(1).toLowerCase();
+}
+
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used inside an AuthProvider');
+    throw new Error('useAuth must be used inside AuthProvider');
   }
   return context;
 }

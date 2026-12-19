@@ -91,6 +91,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(
                                 "/api/auth/register",
+                                "/api/auth/register/activate-role",
                                 "/api/auth/login",
                                 "/api/health",
                                 "/v3/api-docs/**",

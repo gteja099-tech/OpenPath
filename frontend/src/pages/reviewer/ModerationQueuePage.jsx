@@ -71,6 +71,11 @@ export default function ModerationQueuePage() {
               <div className="op-panel-head">
                 <div>
                   <span className="op-badge op-badge-cream">{rep.targetType}</span>{' '}
+                  {rep.category && (
+                    <>
+                      <span className="op-badge op-badge-warning">{rep.category.replace(/_/g, ' ')}</span>{' '}
+                    </>
+                  )}
                   <span className="op-badge op-badge-neutral">{rep.status}</span>
                   <h2>{rep.targetSummary}</h2>
                   <p className="op-muted-sm">Reported by {rep.reporterName}: &ldquo;{rep.reason}&rdquo;</p>

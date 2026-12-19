@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { AccessibilityProvider } from './context/AccessibilityContext';
 import { AuthProvider } from './context/AuthContext';
+import { TranslationAssistantProvider } from './context/TranslationAssistantContext';
+import AccessibilityPanel from './components/AccessibilityPanel';
+import FloatingTranslationAssistant from './components/FloatingTranslationAssistant';
+import TextSelectionMenu from './components/TextSelectionMenu';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -12,6 +17,7 @@ import LearnerDashboard from './pages/LearnerDashboard';
 import ContributorDashboard from './pages/ContributorDashboard';
 import ReviewerDashboard from './pages/ReviewerDashboard';
 import NotFoundPage from './pages/NotFoundPage';
+import ProfilePage from './pages/ProfilePage';
 
 import ExploreResourcesPage from './pages/learner/ExploreResourcesPage';
 import ResourceDetailPage from './pages/learner/ResourceDetailPage';
@@ -58,13 +64,17 @@ function ScrollManager() {
 
 function AppShell() {
   const location = useLocation();
-  const isWorkspaceRoute = /^\/(dashboard|learner|contributor|reviewer)(\/|$)/.test(location.pathname);
+  const isWorkspaceRoute = /^\/(dashboard|learner|contributor|reviewer|profile|preferences)(\/|$)/.test(location.pathname);
 
   const appRoutes = (
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+
+      {/* Shared Authenticated Account Routes */}
+      <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+      <Route path="/preferences" element={<ProtectedRoute><PreferencesPage /></ProtectedRoute>} />
 
       {/* Learner Routes */}
       <Route path="/dashboard/learner" element={<ProtectedRoute allowedRole="LEARNER"><LearnerDashboard /></ProtectedRoute>} />
@@ -126,9 +136,16 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <ScrollManager />
-        <a className="op-skip-link" href="#main-content">Skip to main content</a>
-        <AppShell />
+        <AccessibilityProvider>
+          <TranslationAssistantProvider>
+            <ScrollManager />
+            <a className="op-skip-link" href="#main-content">Skip to main content</a>
+            <AppShell />
+            <AccessibilityPanel />
+            <TextSelectionMenu />
+            <FloatingTranslationAssistant />
+          </TranslationAssistantProvider>
+        </AccessibilityProvider>
       </AuthProvider>
     </BrowserRouter>
   );

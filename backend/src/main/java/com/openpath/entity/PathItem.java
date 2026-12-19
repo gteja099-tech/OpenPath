@@ -36,6 +36,18 @@ public class PathItem {
     @Column(name = "step_order", nullable = false)
     private Integer stepOrder;
 
+    @Column(name = "chapter_number")
+    private Integer chapterNumber;
+
+    @Column(name = "chapter_title", length = 180)
+    private String chapterTitle;
+
+    @Column(name = "pdf_page_start")
+    private Integer pdfPageStart;
+
+    @Column(name = "pdf_page_end")
+    private Integer pdfPageEnd;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "prerequisite_item_id")
     private PathItem prerequisiteItem;
@@ -71,4 +83,16 @@ public class PathItem {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public Integer getChapterNumber() { return chapterNumber; }
+    public void setChapterNumber(Integer chapterNumber) { this.chapterNumber = chapterNumber; }
+
+    public String getChapterTitle() { return chapterTitle; }
+    public void setChapterTitle(String chapterTitle) { this.chapterTitle = chapterTitle; }
+
+    public Integer getPdfPageStart() { return pdfPageStart; }
+    public void setPdfPageStart(Integer pdfPageStart) { this.pdfPageStart = pdfPageStart; }
+
+    public Integer getPdfPageEnd() { return pdfPageEnd; }
+    public void setPdfPageEnd(Integer pdfPageEnd) { this.pdfPageEnd = pdfPageEnd; }
 }

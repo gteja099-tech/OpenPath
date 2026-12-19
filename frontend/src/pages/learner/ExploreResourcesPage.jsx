@@ -49,6 +49,7 @@ export default function ExploreResourcesPage() {
     requireCaptions: false,
     requireTranscripts: false,
     requireKeyboardNav: false,
+    handwrittenOnly: false,
     sortBy: 'newest',
     page: 0,
   });
@@ -71,6 +72,7 @@ export default function ExploreResourcesPage() {
         requireCaptions: activeFilters.requireCaptions,
         requireTranscripts: activeFilters.requireTranscripts,
         requireKeyboardNav: activeFilters.requireKeyboardNav,
+        handwrittenOnly: activeFilters.handwrittenOnly,
       };
       if (activeFilters.q) cleanParams.q = activeFilters.q;
       if (activeFilters.topic) cleanParams.topic = activeFilters.topic;
@@ -113,6 +115,7 @@ export default function ExploreResourcesPage() {
     filters.requireCaptions,
     filters.requireTranscripts,
     filters.requireKeyboardNav,
+    filters.handwrittenOnly,
   ]);
 
   function handleSearchSubmit(e) {
@@ -140,6 +143,7 @@ export default function ExploreResourcesPage() {
       requireCaptions: false,
       requireTranscripts: false,
       requireKeyboardNav: false,
+      handwrittenOnly: false,
       sortBy: 'newest',
       page: 0,
     };
@@ -199,6 +203,7 @@ export default function ExploreResourcesPage() {
     filters.requireCaptions,
     filters.requireTranscripts,
     filters.requireKeyboardNav,
+    filters.handwrittenOnly,
   ].filter(Boolean).length;
 
   return (
@@ -248,6 +253,60 @@ export default function ExploreResourcesPage() {
             >
               <i className="bi bi-sliders" aria-hidden="true"></i>
               <span>Advanced filters{advancedCount > 0 ? ` (${advancedCount})` : ''}</span>
+            </button>
+          </div>
+
+          <div className="op-explore-quick-types" role="group" aria-label="Quick category filters">
+            <button
+              type="button"
+              className={`op-filter-chip ${!filters.format && !filters.handwrittenOnly ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, format: '', handwrittenOnly: false, page: 0 })}
+            >
+              All Resources
+            </button>
+            <Link to="/learner/paths" className="op-filter-chip">
+              <i className="bi bi-diagram-3" aria-hidden="true"></i>
+              Courses (6 Structured)
+            </Link>
+            <button
+              type="button"
+              className={`op-filter-chip ${filters.handwrittenOnly ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, handwrittenOnly: !filters.handwrittenOnly, format: !filters.handwrittenOnly ? 'PDF' : '', page: 0 })}
+            >
+              <i className="bi bi-pencil-square" aria-hidden="true"></i>
+              Handwritten Notes
+            </button>
+            <button
+              type="button"
+              className={`op-filter-chip ${filters.format === 'VIDEO' ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, format: filters.format === 'VIDEO' ? '' : 'VIDEO', handwrittenOnly: false, page: 0 })}
+            >
+              <i className="bi bi-play-circle" aria-hidden="true"></i>
+              Video Lectures
+            </button>
+            <button
+              type="button"
+              className={`op-filter-chip ${filters.format === 'PDF' && !filters.handwrittenOnly ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, format: filters.format === 'PDF' ? '' : 'PDF', handwrittenOnly: false, page: 0 })}
+            >
+              <i className="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+              PDF Documents
+            </button>
+            <button
+              type="button"
+              className={`op-filter-chip ${filters.format === 'PRACTICE' ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, format: filters.format === 'PRACTICE' ? '' : 'PRACTICE', handwrittenOnly: false, page: 0 })}
+            >
+              <i className="bi bi-code-square" aria-hidden="true"></i>
+              Practice Materials
+            </button>
+            <button
+              type="button"
+              className={`op-filter-chip ${filters.format === 'ARTICLE' ? 'op-filter-chip-active' : ''}`}
+              onClick={() => setFilters({ ...filters, format: filters.format === 'ARTICLE' ? '' : 'ARTICLE', handwrittenOnly: false, page: 0 })}
+            >
+              <i className="bi bi-file-richtext" aria-hidden="true"></i>
+              Articles
             </button>
           </div>
 
@@ -430,6 +489,9 @@ export default function ExploreResourcesPage() {
                 {pageData.content.map((res) => {
                   const iconClass = FORMAT_ICONS[res.format] || 'bi-file-text';
                   const a11yTags = [];
+                  if (res.handwritten) a11yTags.push('Handwritten Notes');
+                  else if (res.format === 'PDF') a11yTags.push('Digital Notes');
+                  if (res.accessibilityReviewed) a11yTags.push('Accessibility Reviewed');
                   if (res.lowBandwidthFriendly) a11yTags.push('Low bandwidth');
                   if (res.hasCaptions) a11yTags.push('Captions');
                   if (res.hasTranscript) a11yTags.push('Transcript');
@@ -441,7 +503,7 @@ export default function ExploreResourcesPage() {
                         <div className="op-res-card-kind">
                           <ResourceIllustration title={res.title} topic={res.topic} format={res.format} />
                           <div>
-                            <span className="op-res-topic">{res.topic}</span>
+                            <span className="op-res-topic">{res.subject && res.subject !== res.topic ? `${res.subject} · ${res.topic}` : res.topic}</span>
                             <span className="op-res-format">{formatEnumLabel(res.format)}</span>
                           </div>
                         </div>
@@ -469,13 +531,36 @@ export default function ExploreResourcesPage() {
                         <span>{formatEnumLabel(res.difficultyLevel)}</span>
                         <span>·</span>
                         <span>{res.estimatedDurationMinutes} min</span>
+                        {res.pageCount ? (
+                          <>
+                            <span>·</span>
+                            <span>{res.pageCount} pages</span>
+                          </>
+                        ) : null}
                         {res.fileSizeKb ? (
                           <>
                             <span>·</span>
                             <span>{res.fileSizeKb} KB</span>
                           </>
                         ) : null}
+                        {res.educatorName ? (
+                          <>
+                            <span>·</span>
+                            <span>{res.educatorName}</span>
+                          </>
+                        ) : res.contributorName ? (
+                          <>
+                            <span>·</span>
+                            <span>By {res.contributorName}</span>
+                          </>
+                        ) : null}
                       </div>
+
+                      {res.resourceCategory === 'Handwritten-Style Course Notes' && (
+                        <div className="op-res-a11y" style={{ marginBottom: 4 }}>
+                          <span className="op-badge op-badge-cream">Handwritten-Style Course Notes</span>
+                        </div>
+                      )}
 
                       {a11yTags.length > 0 && (
                         <div className="op-res-a11y">
@@ -487,7 +572,7 @@ export default function ExploreResourcesPage() {
 
                       <div className="op-res-card-foot">
                         <Link to={`/learner/resources/${res.id}`} className="op-btn op-btn-primary op-btn-xs">
-                          Open resource
+                          {res.format === 'VIDEO' ? 'Watch Lecture' : res.format === 'PDF' ? 'Open PDF' : 'Open resource'}
                         </Link>
                         <span className="op-res-rating">
                           <i className="bi bi-star-fill" aria-hidden="true"></i>

@@ -22,8 +22,9 @@ export default function ProtectedRoute({ allowedRole, children }) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
-  if (allowedRole && user.role !== allowedRole) {
-    return <Navigate to={getRoleHome(user.role)} replace />;
+  const activeRole = user?.activeRole || user?.role;
+  if (allowedRole && activeRole !== allowedRole) {
+    return <Navigate to={getRoleHome(activeRole)} replace />;
   }
 
   return children;

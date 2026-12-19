@@ -27,6 +27,20 @@ public interface LearningResourceRepository extends JpaRepository<LearningResour
 
     List<LearningResource> findByPublishedTrueAndTopicIgnoreCaseAndIdNot(String topic, Long excludeId);
 
+    List<LearningResource> findByNormalizedUrl(String normalizedUrl);
+
+    List<LearningResource> findByNormalizedUrlAndIdNot(String normalizedUrl, Long id);
+
+    List<LearningResource> findByVideoExternalId(String videoExternalId);
+
+    List<LearningResource> findByVideoExternalIdAndIdNot(String videoExternalId, Long id);
+
+    List<LearningResource> findByCourseSlugAndPublishedTrueOrderByChapterNumberAscIdAsc(String courseSlug);
+
+    List<LearningResource> findByTitleIgnoreCase(String title);
+
+    java.util.Optional<LearningResource> findFirstByNormalizedUrl(String normalizedUrl);
+
     @Query("""
             SELECT r FROM LearningResource r
             WHERE r.published = true
@@ -44,6 +58,7 @@ public interface LearningResourceRepository extends JpaRepository<LearningResour
               AND (:requireCaptions = false OR r.hasCaptions = true)
               AND (:requireTranscripts = false OR r.hasTranscript = true)
               AND (:requireKeyboardNav = false OR r.keyboardNavigable = true)
+              AND (:handwrittenOnly = false OR r.handwritten = true)
               AND (:minRating IS NULL OR r.averageRating >= :minRating)
             """)
     Page<LearningResource> searchApprovedResources(
@@ -58,6 +73,7 @@ public interface LearningResourceRepository extends JpaRepository<LearningResour
             @Param("requireCaptions") boolean requireCaptions,
             @Param("requireTranscripts") boolean requireTranscripts,
             @Param("requireKeyboardNav") boolean requireKeyboardNav,
+            @Param("handwrittenOnly") boolean handwrittenOnly,
             @Param("minRating") Double minRating,
             Pageable pageable
     );

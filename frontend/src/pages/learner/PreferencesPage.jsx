@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import WorkspaceLayout from '../../components/WorkspaceLayout';
 import RoleAccessCheck from '../../components/RoleAccessCheck';
 import { getPreferences, updatePreferences } from '../../api/resourceApi';
@@ -8,7 +9,10 @@ import { getApiErrorMessage } from '../../utils/apiError';
 const LANGUAGES = ['English', 'Telugu', 'Hindi', 'Tamil', 'Kannada', 'Malayalam', 'Marathi', 'Bengali'];
 
 export default function PreferencesPage() {
-  const { user } = useAuth();
+  const { user, switchRole, activateRole } = useAuth();
+  const navigate = useNavigate();
+  const activeRole = user?.activeRole || user?.role || 'LEARNER';
+  const hasLearnerRole = Array.isArray(user?.roles) ? user.roles.includes('LEARNER') : activeRole === 'LEARNER';
   const [form, setForm] = useState({
     preferredLanguage: user?.preferredLanguage || 'English',
     preferredDifficulty: '',
@@ -24,6 +28,9 @@ export default function PreferencesPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (activeRole !== 'LEARNER') {
+      return;
+    }
     async function load() {
       try {
         const data = await getPreferences();
@@ -43,7 +50,21 @@ export default function PreferencesPage() {
       }
     }
     load();
-  }, []);
+  }, [activeRole]);
+
+  async function handleGoLearnerPrefs() {
+    setError('');
+    try {
+      if (hasLearnerRole) {
+        await switchRole('LEARNER');
+      } else {
+        await activateRole('LEARNER', '', true);
+      }
+      navigate('/learner/preferences');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not open learner preferences.'));
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -70,6 +91,17 @@ export default function PreferencesPage() {
       {error && <div className="op-alert op-alert-danger" role="alert">{error}</div>}
       {message && <div className="op-alert op-alert-success" role="status">{message}</div>}
 
+      {activeRole !== 'LEARNER' ? (
+        <div className="op-card">
+          <h2>Study & Accessibility Preferences</h2>
+          <p className="op-muted-sm">
+            Account language preference: <strong>{user?.preferredLanguage || 'English'}</strong>. Detailed study difficulty, format, accessibility filters, and daily reminder settings are configured inside your Learner workspace.
+          </p>
+          <button type="button" className="op-btn op-btn-primary op-btn-sm" onClick={handleGoLearnerPrefs}>
+            {hasLearnerRole ? 'Switch to Learner Preferences' : 'Become a Learner to Configure Preferences'}
+          </button>
+        </div>
+      ) : (
       <form className="op-panel" onSubmit={handleSubmit}>
         <h2>Learning & Accessibility Preferences</h2>
         <div className="op-filter-grid">
@@ -115,6 +147,7 @@ export default function PreferencesPage() {
 
         <button type="submit" className="op-btn op-btn-primary op-btn-sm">Save Preferences</button>
       </form>
+      )}
 
       <RoleAccessCheck />
     </WorkspaceLayout>

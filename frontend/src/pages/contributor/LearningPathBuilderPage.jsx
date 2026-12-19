@@ -5,6 +5,8 @@ import {
   createLearningPath,
   deletePathItem,
   listMyPaths,
+  reorderPathItems,
+  updateLearningPath,
   updatePathItemPrerequisite,
 } from '../../api/learningPathApi';
 import { searchApprovedResources } from '../../api/resourceApi';
@@ -19,6 +21,15 @@ export default function LearningPathBuilderPage() {
     topic: 'Java',
     language: 'English',
     difficultyLevel: 'BEGINNER',
+  });
+  const [editingPathId, setEditingPathId] = useState(null);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    description: '',
+    topic: '',
+    language: '',
+    difficultyLevel: 'BEGINNER',
+    published: true,
   });
   const [stepForms, setStepForms] = useState({});
   const [error, setError] = useState('');
@@ -56,6 +67,32 @@ export default function LearningPathBuilderPage() {
     }
   }
 
+  function startEditPath(path) {
+    setEditingPathId(path.id);
+    setEditForm({
+      title: path.title || '',
+      description: path.description || '',
+      topic: path.topic || '',
+      language: path.language || '',
+      difficultyLevel: path.difficultyLevel || 'BEGINNER',
+      published: Boolean(path.published),
+    });
+  }
+
+  async function handleSavePathEdit(e, pathId) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    try {
+      await updateLearningPath(pathId, editForm);
+      setMessage('Learning path details updated.');
+      setEditingPathId(null);
+      await loadAll();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not update learning path.'));
+    }
+  }
+
   function getStepForm(pathId, defaultOrder) {
     return stepForms[pathId] || {
       resourceId: approvedResources[0]?.id || '',
@@ -84,11 +121,28 @@ export default function LearningPathBuilderPage() {
     }
   }
 
+  async function handleMoveStep(path, index, direction) {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= path.items.length) return;
+    setError('');
+    setMessage('');
+    const ordered = [...path.items];
+    const [moved] = ordered.splice(index, 1);
+    ordered.splice(nextIndex, 0, moved);
+    try {
+      await reorderPathItems(path.id, ordered.map((item) => item.id));
+      setMessage('Step order updated.');
+      await loadAll();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not reorder steps.'));
+    }
+  }
+
   return (
     <WorkspaceLayout
       eyebrow="Curriculum Design"
       title="Learning-Path Builder"
-      subtitle="Create structured roadmaps from approved resources and assign prerequisites (circular or cross-path prerequisites are blocked)."
+      subtitle="Create, edit, and reorder structured roadmaps from approved resources with safe prerequisite checks."
     >
       {error && <div className="op-alert op-alert-danger" role="alert">{error}</div>}
       {message && <div className="op-alert op-alert-success" role="status">{message}</div>}
@@ -127,62 +181,177 @@ export default function LearningPathBuilderPage() {
       <div className="op-stack">
         {paths.map((path) => {
           const sf = getStepForm(path.id, path.items.length + 1);
+          const isEditing = editingPathId === path.id;
           return (
             <article key={path.id} className="op-panel">
-              <h2>{path.title}</h2>
-              <p className="op-muted-sm">{path.topic} · {path.language} · {path.totalSteps} steps</p>
+              <div className="op-panel-head">
+                <div>
+                  <h2>{path.title}</h2>
+                  <p className="op-muted-sm">
+                    {path.topic} · {path.language} · {path.difficultyLevel} · {path.totalSteps} steps · {path.published ? 'Published' : 'Draft'}
+                  </p>
+                  <p className="op-muted-xs">{path.description}</p>
+                </div>
+                <button
+                  type="button"
+                  className="op-btn op-btn-outline op-btn-xs"
+                  onClick={() => (isEditing ? setEditingPathId(null) : startEditPath(path))}
+                >
+                  {isEditing ? 'Cancel Edit' : 'Edit Path Details'}
+                </button>
+              </div>
+
+              {isEditing && (
+                <form className="op-subcard" onSubmit={(e) => handleSavePathEdit(e, path.id)}>
+                  <h3>Update Learning Path Details</h3>
+                  <div className="op-filter-grid">
+                    <div className="op-field">
+                      <label>Title</label>
+                      <input
+                        className="op-input"
+                        value={editForm.title}
+                        onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="op-field">
+                      <label>Topic</label>
+                      <input
+                        className="op-input"
+                        value={editForm.topic}
+                        onChange={(e) => setEditForm({ ...editForm, topic: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="op-field">
+                      <label>Language</label>
+                      <input
+                        className="op-input"
+                        value={editForm.language}
+                        onChange={(e) => setEditForm({ ...editForm, language: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="op-field">
+                      <label>Difficulty</label>
+                      <select
+                        className="op-input op-select"
+                        value={editForm.difficultyLevel}
+                        onChange={(e) => setEditForm({ ...editForm, difficultyLevel: e.target.value })}
+                      >
+                        <option value="BEGINNER">BEGINNER</option>
+                        <option value="INTERMEDIATE">INTERMEDIATE</option>
+                        <option value="ADVANCED">ADVANCED</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="op-field">
+                    <label>Description</label>
+                    <textarea
+                      rows={2}
+                      className="op-input"
+                      value={editForm.description}
+                      onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <label className="op-check-label">
+                    <input
+                      type="checkbox"
+                      checked={editForm.published}
+                      onChange={(e) => setEditForm({ ...editForm, published: e.target.checked })}
+                    />
+                    <span>Published to learners</span>
+                  </label>
+                  <div className="op-btn-row" style={{ marginTop: 10 }}>
+                    <button type="submit" className="op-btn op-btn-primary op-btn-xs">Save Path Changes</button>
+                  </div>
+                </form>
+              )}
 
               {path.items.length > 0 && (
-                <ul className="op-task-check-list">
-                  {path.items.map((item) => (
-                    <li key={item.id} className="op-task-row">
-                      <div>
-                        <strong>Step {item.stepOrder}: {item.resourceTitle}</strong>
-                        <p className="op-muted-sm">
-                          Prerequisite: {item.prerequisiteTitle || 'None'}
-                        </p>
-                      </div>
-                      <div className="op-btn-row">
-                        <select
-                          aria-label={`Prerequisite for ${item.resourceTitle}`}
-                          className="op-input op-select op-select-sm"
-                          value={item.prerequisiteItemId || ''}
-                          onChange={async (e) => {
-                            setError('');
-                            try {
-                              await updatePathItemPrerequisite(path.id, item.id, e.target.value || null);
-                              await loadAll();
-                            } catch (err) {
-                              setError(getApiErrorMessage(err, 'Invalid prerequisite selection.'));
-                            }
-                          }}
-                        >
-                          <option value="">No prerequisite</option>
-                          {path.items.map((other) => (
-                            <option key={other.id} value={other.id}>
-                              Step {other.stepOrder}: {other.resourceTitle}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="op-btn op-btn-ghost op-btn-xs"
-                          onClick={async () => {
-                            setError('');
-                            try {
+                <>
+                  <div className="op-roadmap-preview" aria-label="Visual roadmap sequence">
+                    {path.items.map((item, idx) => (
+                      <span key={item.id} className="op-roadmap-node">
+                        <strong>{item.stepOrder}.</strong> {item.resourceTitle}
+                        {idx < path.items.length - 1 && <span aria-hidden="true"> → </span>}
+                      </span>
+                    ))}
+                  </div>
+
+                  <ul className="op-task-check-list">
+                    {path.items.map((item, idx) => (
+                      <li key={item.id} className="op-task-check-item">
+                        <div>
+                          <strong>Step {item.stepOrder}: {item.resourceTitle}</strong>
+                          <span className="op-muted-sm">
+                            {' '}({item.estimatedDurationMinutes} min)
+                            {item.prerequisiteTitle ? ` · Prerequisite: ${item.prerequisiteTitle}` : ' · Open start'}
+                          </span>
+                        </div>
+                        <div className="op-btn-row">
+                          <button
+                            type="button"
+                            className="op-btn op-btn-outline op-btn-xs"
+                            disabled={idx === 0}
+                            aria-label={`Move step ${item.stepOrder} up`}
+                            onClick={() => handleMoveStep(path, idx, -1)}
+                          >
+                            Up
+                          </button>
+                          <button
+                            type="button"
+                            className="op-btn op-btn-outline op-btn-xs"
+                            disabled={idx === path.items.length - 1}
+                            aria-label={`Move step ${item.stepOrder} down`}
+                            onClick={() => handleMoveStep(path, idx, 1)}
+                          >
+                            Down
+                          </button>
+                          <select
+                            className="op-input op-select op-input-xs"
+                            aria-label={`Prerequisite for step ${item.stepOrder}`}
+                            value={item.prerequisiteItemId || ''}
+                            onChange={async (e) => {
+                              setError('');
+                              try {
+                                await updatePathItemPrerequisite(
+                                  path.id,
+                                  item.id,
+                                  e.target.value ? Number(e.target.value) : null
+                                );
+                                setMessage('Prerequisite updated.');
+                                await loadAll();
+                              } catch (err) {
+                                setError(getApiErrorMessage(err, 'Invalid prerequisite selection.'));
+                              }
+                            }}
+                          >
+                            <option value="">No prerequisite</option>
+                            {path.items
+                              .filter((candidate) => candidate.id !== item.id)
+                              .map((candidate) => (
+                                <option key={candidate.id} value={candidate.id}>
+                                  Prereq: Step {candidate.stepOrder} ({candidate.resourceTitle})
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="op-btn op-btn-outline op-btn-xs"
+                            onClick={async () => {
                               await deletePathItem(path.id, item.id);
                               await loadAll();
-                            } catch (err) {
-                              setError(getApiErrorMessage(err, 'Could not remove step.'));
-                            }
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
 
               <form className="op-subcard" onSubmit={(e) => handleAddStep(e, path)}>

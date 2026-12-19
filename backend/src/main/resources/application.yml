@@ -31,6 +31,11 @@ spring:
     baseline-version: 0
     locations: classpath:db/migration
 
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 22MB
+
   jackson:
     default-property-inclusion: non_null
 
@@ -42,6 +47,11 @@ server:
     include-message: never
 
 app:
+  upload:
+    dir: ${UPLOAD_DIR:uploads/media}
+    max-bytes: ${UPLOAD_MAX_BYTES:2097152}
+    pdf-dir: ${UPLOAD_PDF_DIR:uploads/pdfs}
+    pdf-max-bytes: ${UPLOAD_PDF_MAX_BYTES:20971520}
   jwt:
     # Must be at least 32 characters. Required from the environment.
     secret: ${JWT_SECRET}

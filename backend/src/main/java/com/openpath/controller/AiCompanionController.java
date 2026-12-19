@@ -2,12 +2,24 @@ package com.openpath.controller;
 
 import com.openpath.dto.AiCompanionRequest;
 import com.openpath.dto.AiCompanionResponse;
+import com.openpath.dto.AiTranslateRequest;
+import com.openpath.dto.AiTranslateResponse;
 import com.openpath.dto.MessageResponse;
+import com.openpath.dto.PdfAiRequest;
+import com.openpath.dto.PdfAiResponse;
 import com.openpath.dto.PersonalNoteRequest;
 import com.openpath.dto.PersonalNoteResponse;
+import com.openpath.dto.VideoAiRequest;
+import com.openpath.dto.VideoAiResponse;
+import com.openpath.dto.VoiceTutorRequest;
+import com.openpath.dto.VoiceTutorResponse;
 import com.openpath.entity.User;
 import com.openpath.service.AiCompanionService;
+import com.openpath.service.AiPdfStudyService;
+import com.openpath.service.AiTranslationService;
 import com.openpath.service.CurrentUserService;
+import com.openpath.service.VideoAiService;
+import com.openpath.service.VoiceTutorService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,10 +49,25 @@ import java.util.List;
 public class AiCompanionController {
 
     private final AiCompanionService aiService;
+    private final AiTranslationService translationService;
+    private final AiPdfStudyService pdfStudyService;
+    private final VideoAiService videoAiService;
+    private final VoiceTutorService voiceTutorService;
     private final CurrentUserService currentUserService;
 
-    public AiCompanionController(AiCompanionService aiService, CurrentUserService currentUserService) {
+    public AiCompanionController(
+            AiCompanionService aiService,
+            AiTranslationService translationService,
+            AiPdfStudyService pdfStudyService,
+            VideoAiService videoAiService,
+            VoiceTutorService voiceTutorService,
+            CurrentUserService currentUserService
+    ) {
         this.aiService = aiService;
+        this.translationService = translationService;
+        this.pdfStudyService = pdfStudyService;
+        this.videoAiService = videoAiService;
+        this.voiceTutorService = voiceTutorService;
         this.currentUserService = currentUserService;
     }
 
@@ -52,6 +79,46 @@ public class AiCompanionController {
     ) {
         User learner = currentUserService.getByEmail(userDetails.getUsername());
         return aiService.askCompanion(request, learner);
+    }
+
+    @PostMapping("/ai/translate")
+    @Operation(summary = "Translate or explain a learner-selected educational snippet privately (Learner only)")
+    public AiTranslateResponse translate(
+            @Valid @RequestBody AiTranslateRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return translationService.translateOrExplain(request, learner);
+    }
+
+    @PostMapping("/ai/pdf-assist")
+    @Operation(summary = "Document-aware PDF study Q&A and multimodal handwriting OCR (Learner only)")
+    public PdfAiResponse assistWithPdf(
+            @Valid @RequestBody PdfAiRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return pdfStudyService.assistWithPdf(request, learner);
+    }
+
+    @PostMapping("/ai/video-assist")
+    @Operation(summary = "Timestamp-aware Video Lecture AI Assistant (Learner only)")
+    public VideoAiResponse assistWithVideo(
+            @Valid @RequestBody VideoAiRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return videoAiService.assistWithVideo(request, learner);
+    }
+
+    @PostMapping("/ai/voice-tutor")
+    @Operation(summary = "Subject-restricted Conversational AI Voice Tutor across PDF, Video, and Translation workspaces (Learner only)")
+    public VoiceTutorResponse askVoiceTutor(
+            @Valid @RequestBody VoiceTutorRequest request,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        User learner = currentUserService.getByEmail(userDetails.getUsername());
+        return voiceTutorService.askVoiceTutor(request, learner);
     }
 
     @PostMapping("/notes")

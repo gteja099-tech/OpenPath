@@ -14,6 +14,10 @@ public record ProgressItemResponse(
         Long prerequisiteItemId,
         String prerequisiteTitle,
         boolean completed,
-        LocalDateTime completedAt
+        LocalDateTime completedAt,
+        String stepStatus,
+        String lockedReason,
+        int revisionCount,
+        LocalDateTime lastRevisedAt
 ) {
 }
